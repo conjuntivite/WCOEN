@@ -170,12 +170,13 @@ export function criarWeb(op: OpcoesWeb): Server {
         // ?cc=apelido filtra por conta corrente; porApelido já é por cliente, então apelido alheio ou inexistente cai em "todas"
         const apelido = url.searchParams.get('cc') ?? ''
         const selecionada = apelido ? await contasCorrentes.doCliente(conta.id).porApelido(apelido) : null
-        const [serie, balancete, todas] = await Promise.all([
+        const [serie, balancete, todas, pessoas] = await Promise.all([
           leitura.serieMensal(agora, 6, selecionada?.id),
           leitura.balancete(intervaloDoMes(ano, mes), selecionada?.id),
           contasCorrentes.listar(conta.id),
+          leitura.porPessoa(intervaloDoMes(ano, mes), selecionada?.id),
         ])
-        return html(res, 200, paginaDashboard(conta.email, montarIndicadores(serie, balancete), isAdmin(conta), perfilDe(conta), todas, selecionada?.apelido ?? '', `${hoje.ano}-${String(hoje.mes).padStart(2, '0')}`))
+        return html(res, 200, paginaDashboard(conta.email, montarIndicadores(serie, balancete), isAdmin(conta), perfilDe(conta), todas, selecionada?.apelido ?? '', `${hoje.ano}-${String(hoje.mes).padStart(2, '0')}`, pessoas))
       }
       if (caminho === '/contas-correntes') {
         if (!conta) return ir(res, '/entrar')

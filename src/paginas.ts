@@ -4,7 +4,8 @@ import type { Convite } from './convites'
 import type { Aviso, Visao } from './sessoes'
 import { corFatia, curto, rotuloMesCurto, svgLinhaSaldo, svgPizza, svgTendencia, type Categoria, type Indicadores } from './dashboard'
 import { formatBRL } from './money'
-import type { AjusteSaldo, ContaCorrenteComSaldo } from './types'
+import { rotuloPessoa } from './presentation'
+import type { AjusteSaldo, ContaCorrenteComSaldo, LinhaPessoa } from './types'
 
 const ENTIDADES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ENTIDADES[c])
@@ -428,6 +429,12 @@ const saldos = (contas: ContaDash[], selecionada: string) => {
   return `<ul class="cats saldos">${ativas.map((c) => linha(esc(c.nome), c.saldo, c.apelido === selecionada ? 'sel' : '', ic('banco'))).join('')}${ativas.length > 1 ? linha('Total', ativas.reduce((s, c) => s + c.saldo, 0), 'total') : ''}</ul>`
 }
 
+// receitas e despesas de cada pessoa que lançou no mês (o nome vem do WhatsApp: escapado)
+const porPessoa = (pessoas: LinhaPessoa[]) =>
+  pessoas.length
+    ? `<table><thead><tr><th scope="col">Pessoa</th><th scope="col">Despesas</th><th scope="col">Receitas</th></tr></thead><tbody>${pessoas.map((p) => `<tr><td>${esc(rotuloPessoa(p.remetente, p.nome))}</td><td>${formatBRL(p.despesas)}</td><td>${formatBRL(p.receitas)}</td></tr>`).join('')}</tbody></table>`
+    : vazio('pessoa', 'Sem lançamentos neste mês.')
+
 const aaaaMm = (ano: number, mes: number) => `${ano}-${String(mes).padStart(2, '0')}`
 
 // filtro por mês/ano e conta corrente (formulário GET, sem JS: a CSP não permite script inline); a conta só aparece com 2+ contas
@@ -439,14 +446,15 @@ const filtroDash = (contas: ContaDash[], selecionada: string, mes: string, max: 
   } <button class="${BTN_PEQUENO}">Aplicar</button></form>`
 
 // o dashboard é sempre da própria conta: nem o admin enxerga os valores de outras
-export const paginaDashboard = (email: string, ind: Indicadores, admin: boolean, perfil?: Perfil, contas: ContaDash[] = [], selecionada = '', mesMax = aaaaMm(ind.mes.ano, ind.mes.mes)) => {
+export const paginaDashboard = (email: string, ind: Indicadores, admin: boolean, perfil?: Perfil, contas: ContaDash[] = [], selecionada = '', mesMax = aaaaMm(ind.mes.ano, ind.mes.mes), pessoas: LinhaPessoa[] = []) => {
   const corpo = ind.vazio
     ? `<div class="cartao">${vazio('grafico', 'Nenhum lançamento nos últimos 6 meses. Registre uma despesa ou receita no grupo do WhatsApp e ela aparece aqui.')}</div>`
     : `<div class="kpis">${kpi('carteira', 'Saldo do mês', ind.saldo, ind.variacao.saldo, true, true)}${kpi('entrada', 'Receitas', ind.mes.receitas, ind.variacao.receitas, true)}${kpi('saida', 'Despesas', ind.mes.despesas, ind.variacao.despesas, false)}</div>
 <div class="grade duas">${cartao('c7', 'grafico', `Últimos ${ind.serie.length} meses`, `${svgTendencia(ind.serie)}<ul class="legenda"><li><i class="l-rec"></i>Receitas</li><li><i class="l-desp"></i>Despesas</li></ul>
 <details><summary>Ver dados em tabela</summary><table><thead><tr><th>Mês</th><th>Receitas</th><th>Despesas</th><th>Resultado</th></tr></thead><tbody>${ind.serie.map((s) => `<tr><td>${rotuloMesCurto(s)}/${s.ano}</td><td>${formatBRL(s.receitas)}</td><td>${formatBRL(s.despesas)}</td><td>${formatBRL(s.receitas - s.despesas)}</td></tr>`).join('')}</tbody></table></details>`)}
 ${cartao('c5', 'linha', 'Resultado mês a mês', svgLinhaSaldo(ind.serie))}</div>
-<div class="grade tres">${cartao('', 'pizza', 'Despesas por categoria', pizza(ind.categorias, 'pz-desp', 'Despesas do mês por categoria', 'Sem despesas neste mês.'))}${cartao('', 'pizza', 'Receitas por categoria', pizza(ind.receitasCat, 'pz-rec', 'Receitas do mês por categoria', 'Sem receitas neste mês.'))}${contas.length ? cartao('', 'banco', 'Saldo por conta', saldos(contas, selecionada)) : ''}</div>`
+<div class="grade tres">${cartao('', 'pizza', 'Despesas por categoria', pizza(ind.categorias, 'pz-desp', 'Despesas do mês por categoria', 'Sem despesas neste mês.'))}${cartao('', 'pizza', 'Receitas por categoria', pizza(ind.receitasCat, 'pz-rec', 'Receitas do mês por categoria', 'Sem receitas neste mês.'))}${contas.length ? cartao('', 'banco', 'Saldo por conta', saldos(contas, selecionada)) : ''}</div>
+<div class="grade">${cartao('', 'pessoa', 'Por pessoa', porPessoa(pessoas))}</div>`
   const nomeSel = contas.find((c) => c.apelido === selecionada)?.nome
   return shell('dashboard', email, admin ? 'admin' : 'usuario', `<main id="conteudo" class="dash">${topo('Dashboard', `${nomeMes(ind.mes.ano, ind.mes.mes)}${nomeSel ? ` · ${nomeSel}` : ''}`)}${filtroDash(contas, selecionada, aaaaMm(ind.mes.ano, ind.mes.mes), mesMax)}${corpo}</main>`, '', perfil)
 }
