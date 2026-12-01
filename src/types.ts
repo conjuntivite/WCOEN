@@ -1,3 +1,4 @@
+import type { ParPnLid } from './pessoas'
 export type Natureza = 'despesa' | 'receita'
 // 'transferencia' não é receita nem despesa: move dinheiro entre duas contas correntes do cliente (origem = contaCorrenteId, destino = contaDestinoId)
 export type TipoLancamento = Natureza | 'transferencia'
@@ -18,6 +19,7 @@ export interface Repo {
   extrato(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<Lancamento[]> // sem desfeitos, data em [de, ate), ordem: data, enviadoEm, inserção
   balancete(intervalo: Intervalo, contaCorrenteId?: string): Promise<Balancete> // ignora desfeitos
   porPessoa(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<LinhaPessoa[]> // receitas e despesas por remetente em [de, ate), sem transferências nem desfeitos; ordem: despesas desc, receitas desc, remetente
+  registrarPar(par: ParPnLid): Promise<void> // grava que PN e LID são a mesma pessoa; idempotente; já deve vir validado por parDe
   serieMensal(ate: Date, meses: number, contaCorrenteId?: string): Promise<MesSerie[]> // `meses` meses consecutivos terminando no mês local de `ate`, do mais antigo ao mais novo; meses sem lançamento vêm com 0; ignora desfeitos
 }
 export type Leitura = Pick<Repo, 'balancete' | 'serieMensal' | 'porPessoa'> // o que o dashboard lê; sem escrita

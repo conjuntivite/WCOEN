@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { juntarPessoas, type ParPnLid } from './pessoas'
 import { intervaloDoMes, mesesTerminandoEm } from './period'
 import type { Balancete, Intervalo, Lancamento, Leitura, LinhaPessoa, MesSerie, Natureza, NovoLancamento, Repo, TipoLancamento } from './types'
 
@@ -87,26 +88,35 @@ class PgRepo implements Repo {
   }
 
   async porPessoa(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<LinhaPessoa[]> {
-    // o nome vem do lançamento mais recente com nome daquele remetente, em qualquer período (inclusive desfeitos)
-    const r = await this.pool.query<{ remetente: string; nome: string | null; receitas: string; despesas: string }>(
-      `SELECT t.remetente, n.remetente_nome AS nome, t.receitas, t.despesas FROM (
-         SELECT remetente,
+    const [somas, nomes, pares] = await Promise.all([
+      this.pool.query<{ remetente: string; receitas: string; despesas: string }>(
+        `SELECT remetente,
            COALESCE(SUM(valor) FILTER (WHERE tipo = 'receita'), 0)::bigint AS receitas,
            COALESCE(SUM(valor) FILTER (WHERE tipo = 'despesa'), 0)::bigint AS despesas
          FROM lancamentos
          WHERE conta_id = $1 AND desfeito_em IS NULL AND tipo <> 'transferencia' AND data >= $2 AND data < $3
            AND ($4::text IS NULL OR conta_corrente_id = $4)
-         GROUP BY remetente
-       ) t
-       LEFT JOIN LATERAL (
-         SELECT remetente_nome FROM lancamentos n
-         WHERE n.conta_id = $1 AND n.remetente = t.remetente AND n.remetente_nome IS NOT NULL
-         ORDER BY n.enviado_em DESC, n.id DESC LIMIT 1
-       ) n ON true
-       ORDER BY t.despesas DESC, t.receitas DESC, t.remetente COLLATE "C" ASC`,
-      [this.contaId, intervalo.de, intervalo.ate, contaCorrenteId ?? null],
+         GROUP BY remetente`,
+        [this.contaId, intervalo.de, intervalo.ate, contaCorrenteId ?? null],
+      ),
+      // nome mais recente de cada remetente, em qualquer período (inclusive desfeitos)
+      this.pool.query<{ remetente: string; nome: string; em: Date; seq: string }>(
+        `SELECT DISTINCT ON (remetente) remetente, remetente_nome AS nome, enviado_em AS em, id AS seq
+         FROM lancamentos WHERE conta_id = $1 AND remetente_nome IS NOT NULL
+         ORDER BY remetente, enviado_em DESC, id DESC`,
+        [this.contaId],
+      ),
+      this.pool.query<ParPnLid>('SELECT pn, lid FROM remetentes_equivalentes WHERE conta_id = $1', [this.contaId]),
+    ])
+    return juntarPessoas(
+      somas.rows.map((r) => ({ remetente: r.remetente, receitas: Number(r.receitas), despesas: Number(r.despesas) })),
+      nomes.rows.map((r) => ({ ...r, seq: Number(r.seq) })),
+      pares.rows,
     )
-    return r.rows.map((x) => ({ remetente: x.remetente, nome: x.nome, receitas: Number(x.receitas), despesas: Number(x.despesas) }))
+  }
+
+  async registrarPar(par: ParPnLid) {
+    await this.pool.query('INSERT INTO remetentes_equivalentes (conta_id, pn, lid) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [this.contaId, par.pn, par.lid])
   }
 
   async serieMensal(ate: Date, meses: number, contaCorrenteId?: string): Promise<MesSerie[]> {
@@ -150,6 +160,13 @@ export async function criarRepo(pool: Pool) {
     ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS conta_destino_id TEXT;
     CREATE INDEX IF NOT EXISTS lancamentos_cc_destino ON lancamentos (conta_destino_id);
     ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS remetente_nome TEXT;
+    CREATE TABLE IF NOT EXISTS remetentes_equivalentes (
+      conta_id TEXT NOT NULL,
+      pn TEXT NOT NULL,
+      lid TEXT NOT NULL,
+      visto_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (conta_id, pn, lid)
+    );
   `)
   return {
     repoDe: (contaId: string) => new PgRepo(pool, contaId) as Repo,

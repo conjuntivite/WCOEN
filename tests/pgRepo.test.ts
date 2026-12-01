@@ -14,6 +14,7 @@ afterAll(async () => {
 
 async function abrir() {
   await limpador.query('DROP TABLE IF EXISTS lancamentos')
+  await limpador.query('DROP TABLE IF EXISTS remetentes_equivalentes')
   const pool = new Pool({ connectionString: URL })
   const repo = await criarRepo(pool)
   fechar.push(() => pool.end())

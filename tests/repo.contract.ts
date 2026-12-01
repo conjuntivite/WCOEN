@@ -14,6 +14,8 @@ const novo = (o: Partial<NovoLancamento> = {}): NovoLancamento => ({
   ...o,
 })
 
+const PN = '5511999990001@s.whatsapp.net'
+const LID = '111111111111111@lid'
 const SETEMBRO = { de: new Date('2026-09-01T03:00:00Z'), ate: new Date('2026-10-01T03:00:00Z') }
 
 export function repoContract(nome: string, criar: () => Promise<Repo>, criarPar?: () => Promise<[Repo, Repo]>) {
@@ -160,6 +162,17 @@ export function repoContract(nome: string, criar: () => Promise<Repo>, criarPar?
         await b.add(novo({ remetente: 'p@s.whatsapp.net', valor: 700 }))
         expect(await b.porPessoa(SETEMBRO)).toEqual([{ remetente: 'p@s.whatsapp.net', nome: null, receitas: 0, despesas: 700 }])
       })
+
+      it('registrarPar numa conta não junta nada em outra', async () => {
+        const [a, b] = await criarPar()
+        for (const r of [a, b]) {
+          await r.add(novo({ remetente: PN, valor: 100 }))
+          await r.add(novo({ remetente: LID, valor: 200 }))
+        }
+        await a.registrarPar({ pn: PN, lid: LID })
+        expect(await a.porPessoa(SETEMBRO)).toHaveLength(1)
+        expect(await b.porPessoa(SETEMBRO)).toHaveLength(2)
+      })
     }
 
     it('porPessoa soma receitas e despesas por remetente, sem transferências nem desfeitos', async () => {
@@ -200,6 +213,52 @@ export function repoContract(nome: string, criar: () => Promise<Repo>, criarPar?
       expect((await repo.porPessoa(SETEMBRO, 'cc1')).map((p) => p.remetente)).toEqual(['d@lid', 'b@lid', 'c@lid'])
       expect((await repo.porPessoa(SETEMBRO)).map((p) => p.remetente)).toEqual(['d@lid', 'b@lid', 'c@lid', 'e@lid'])
     })
+    it('porPessoa junta PN e LID com par registrado', async () => {
+      const repo = await criar()
+      await repo.add(novo({ remetente: PN, valor: 28000 }))
+      await repo.add(novo({ remetente: LID, remetenteNome: 'Ana', valor: 3000 }))
+      await repo.registrarPar({ pn: PN, lid: LID })
+      expect(await repo.porPessoa(SETEMBRO)).toEqual([{ remetente: PN, nome: 'Ana', receitas: 0, despesas: 31000 }])
+    })
+
+    it('registrarPar repetido não duplica e conflito registrado depois desfaz a junção', async () => {
+      const repo = await criar()
+      await repo.add(novo({ remetente: PN, valor: 28000 }))
+      await repo.add(novo({ remetente: LID, remetenteNome: 'Ana', valor: 3000 }))
+      await repo.registrarPar({ pn: PN, lid: LID })
+      await repo.registrarPar({ pn: PN, lid: LID })
+      expect(await repo.porPessoa(SETEMBRO)).toHaveLength(1)
+      await repo.registrarPar({ pn: PN, lid: '222222222222222@lid' })
+      const linhas = await repo.porPessoa(SETEMBRO)
+      expect(linhas.map((l) => l.remetente).sort()).toEqual([PN, LID].sort())
+      expect(linhas.reduce((s, l) => s + l.despesas, 0)).toBe(31000)
+    })
+
+    it('invariante: a soma por pessoa é igual ao balancete', async () => {
+      const repo = await criar()
+      const PN2 = '5511999990002@s.whatsapp.net'
+      const LID2 = '333333333333333@lid'
+      const LID3 = '444444444444444@lid'
+      await repo.add(novo({ remetente: PN, valor: 1000 }))
+      await repo.add(novo({ remetente: LID, tipo: 'receita', conta: 'salario', valor: 7000 }))
+      await repo.add(novo({ remetente: PN2, valor: 300, contaCorrenteId: 'cc2' }))
+      await repo.add(novo({ remetente: LID2, valor: 50 }))
+      await repo.add(novo({ remetente: LID3, valor: 70, contaCorrenteId: 'cc2' }))
+      await repo.add(novo({ remetente: PN, tipo: 'transferencia', conta: 'transferência', valor: 9999, contaDestinoId: 'cc2' }))
+      await repo.add(novo({ remetente: LID, valor: 8888, enviadoEm: new Date('2026-09-10T13:00:00Z') }))
+      await repo.desfazerUltimo()
+      await repo.registrarPar({ pn: PN, lid: LID })
+      await repo.registrarPar({ pn: PN2, lid: LID2 })
+      await repo.registrarPar({ pn: PN2, lid: LID3 })
+      const soma = (ls: { total: number }[]) => ls.reduce((s, l) => s + l.total, 0)
+      for (const cc of [undefined, 'cc1']) {
+        const b = await repo.balancete(SETEMBRO, cc)
+        const p = await repo.porPessoa(SETEMBRO, cc)
+        expect(p.reduce((s, l) => s + l.receitas, 0)).toBe(soma(b.receitas))
+        expect(p.reduce((s, l) => s + l.despesas, 0)).toBe(soma(b.despesas))
+      }
+    })
+
     it('filtra por conta corrente em extrato, balancete e serieMensal; sem filtro soma todas', async () => {
       const repo = await criar()
       await repo.add(novo({ conta: 'mercado', valor: 1000, contaCorrenteId: 'cc1' }))

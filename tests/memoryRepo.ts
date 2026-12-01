@@ -1,8 +1,10 @@
+import { juntarPessoas, type NomeRemetente, type ParPnLid, type SomaRemetente } from '../src/pessoas'
 import { intervaloDoMes, mesesTerminandoEm } from '../src/period'
 import type { Balancete, Intervalo, Lancamento, LinhaConta, LinhaPessoa, MesSerie, Natureza, NovoLancamento, Repo } from '../src/types'
 
 export class MemoryRepo implements Repo {
   private itens: Lancamento[] = []
+  private pares = new Set<string>()
 
   async add(l: NovoLancamento) {
     if (this.itens.some((i) => i.msgId === l.msgId)) return 'duplicado' as const
@@ -43,24 +45,27 @@ export class MemoryRepo implements Repo {
   }
 
   async porPessoa(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<LinhaPessoa[]> {
-    const linhas = new Map<string, LinhaPessoa>()
-    for (const i of this.itens) {
-      if (i.desfeitoEm || i.tipo === 'transferencia') continue
-      if (contaCorrenteId && i.contaCorrenteId !== contaCorrenteId) continue
-      if (i.data.getTime() < intervalo.de.getTime() || i.data.getTime() >= intervalo.ate.getTime()) continue
-      const l = linhas.get(i.remetente) ?? { remetente: i.remetente, nome: this.nomeDe(i.remetente), receitas: 0, despesas: 0 }
-      if (i.tipo === 'receita') l.receitas += i.valor
-      else l.despesas += i.valor
-      linhas.set(i.remetente, l)
-    }
-    return [...linhas.values()].sort((a, b) => b.despesas - a.despesas || b.receitas - a.receitas || (a.remetente < b.remetente ? -1 : 1))
+    const somas = new Map<string, SomaRemetente>()
+    const nomes: NomeRemetente[] = []
+    this.itens.forEach((i, seq) => {
+      if (i.remetenteNome) nomes.push({ remetente: i.remetente, nome: i.remetenteNome, em: i.enviadoEm, seq })
+      if (i.desfeitoEm || i.tipo === 'transferencia') return
+      if (contaCorrenteId && i.contaCorrenteId !== contaCorrenteId) return
+      if (i.data.getTime() < intervalo.de.getTime() || i.data.getTime() >= intervalo.ate.getTime()) return
+      const s = somas.get(i.remetente) ?? { remetente: i.remetente, receitas: 0, despesas: 0 }
+      if (i.tipo === 'receita') s.receitas += i.valor
+      else s.despesas += i.valor
+      somas.set(i.remetente, s)
+    })
+    const pares = [...this.pares].map((k) => {
+      const [pn, lid] = k.split('|')
+      return { pn, lid }
+    })
+    return juntarPessoas([...somas.values()], nomes, pares)
   }
 
-  // nome mais recente não nulo do remetente, em qualquer lançamento (desempate: inserção)
-  private nomeDe(remetente: string): string | null {
-    const comNome = this.itens.map((item, ordem) => ({ item, ordem })).filter((x) => x.item.remetente === remetente && x.item.remetenteNome)
-    comNome.sort((a, b) => b.item.enviadoEm.getTime() - a.item.enviadoEm.getTime() || b.ordem - a.ordem)
-    return comNome[0]?.item.remetenteNome ?? null
+  async registrarPar(par: ParPnLid) {
+    this.pares.add(`${par.pn}|${par.lid}`)
   }
 
   async balancete(intervalo: Intervalo, contaCorrenteId?: string): Promise<Balancete> {
