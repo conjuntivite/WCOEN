@@ -182,7 +182,8 @@ export function criarWeb(op: OpcoesWeb): Server {
         const chaveErro = url.searchParams.get('erro') ?? ''
         const chaveOk = url.searchParams.get('ok') ?? ''
         const mensagem = { erro: Object.hasOwn(ERROS_CC, chaveErro) ? ERROS_CC[chaveErro] : undefined, ok: Object.hasOwn(AVISOS_CC, chaveOk) ? AVISOS_CC[chaveOk] : undefined }
-        return html(res, 200, paginaContasCorrentes(conta.email, isAdmin(conta), await contasCorrentes.listar(conta.id), mensagem, perfilDe(conta)))
+        const [lista, ajustes] = await Promise.all([contasCorrentes.listar(conta.id), contasCorrentes.ajustes(conta.id)])
+        return html(res, 200, paginaContasCorrentes(conta.email, isAdmin(conta), lista, mensagem, perfilDe(conta), ajustes))
       }
       if (caminho === '/admin') {
         if (!conta) return ir(res, '/entrar')
@@ -323,7 +324,8 @@ export function criarWeb(op: OpcoesWeb): Server {
       return ir(res, r.ok ? '/contas-correntes?ok=criada' : `/contas-correntes?erro=${r.erro}`)
     }
     if (caminho === '/contas-correntes/editar') {
-      const saldo = parseSaldo(f.get('saldo') ?? '')
+      const campoSaldo = f.get('saldo') ?? ''
+      const saldo = campoSaldo.trim() ? parseSaldo(campoSaldo) : null // vazio aqui é engano, não "zerar a conta"
       if (saldo === null) return ir(res, '/contas-correntes?erro=saldo_invalido')
       const r = await contasCorrentes.editar(conta.id, f.get('id') ?? '', { nome: f.get('nome') ?? '', saldo })
       return ir(res, r === 'ok' ? '/contas-correntes?ok=salva' : `/contas-correntes?erro=${r}`)

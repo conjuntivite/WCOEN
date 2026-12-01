@@ -59,6 +59,7 @@ beforeAll(async () => {
   await pool.query('DROP TABLE IF EXISTS convites')
   convites = await criarConvites(pool)
   contas = await criarContas(pool, { convite: 'segredo', convites })
+  await pool.query('DROP TABLE IF EXISTS ajustes_saldo')
   await pool.query('DROP TABLE IF EXISTS contas_correntes')
   await criarRepo(pool) // cria `lancamentos` (a migração das contas correntes lê essa tabela)
   contasCorrentes = await criarContasCorrentes(pool)
@@ -763,7 +764,10 @@ describe('contas correntes', () => {
     await post('/contas-correntes', { apelido: 'nubank', nome: 'Nubank' }, { cookie })
     const nu = (await contasCorrentes.doCliente(conta.id).porApelido('nubank'))!
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'Nu Conta', saldo: '10' }, { cookie })).headers.get('location')).toBe('/contas-correntes?ok=salva')
-    expect(await contasCorrentes.doCliente(conta.id).porApelido('nubank')).toMatchObject({ nome: 'Nu Conta', saldoInicial: 1000 })
+    expect((await contasCorrentes.listar(conta.id)).find((c) => c.id === nu.id)).toMatchObject({ nome: 'Nu Conta', saldo: 1000 })
+    expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'Nu Conta', saldo: '  ' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=saldo_invalido')
+    expect((await contasCorrentes.listar(conta.id)).find((c) => c.id === nu.id)!.saldo).toBe(1000) // vazio não zera
+    expect(await contasCorrentes.ajustes(conta.id)).toMatchObject([{ contaCorrenteId: nu.id, antes: 0, depois: 1000 }])
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: ' ', saldo: '10' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=nome_invalido')
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'X', saldo: 'abc' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=saldo_invalido')
     expect((await post('/contas-correntes/desativar', { id: nu.id }, { cookie })).headers.get('location')).toBe('/contas-correntes?ok=desativada')
@@ -786,6 +790,7 @@ describe('contas correntes', () => {
       expect(r.headers.get('location')).toBe('/contas-correntes?erro=nao_encontrada')
     }
     expect(await contasCorrentes.doCliente(a.conta.id).porApelido('nubank')).toMatchObject({ nome: 'Nubank', ativa: true, favorita: false })
+    expect(await contasCorrentes.ajustes(a.conta.id)).toEqual([])
   })
 
   it('POST de outra origem é recusado', async () => {

@@ -4,7 +4,7 @@ import type { Convite } from './convites'
 import type { Aviso, Visao } from './sessoes'
 import { corFatia, curto, rotuloMesCurto, svgLinhaSaldo, svgPizza, svgTendencia, type Categoria, type Indicadores } from './dashboard'
 import { formatBRL } from './money'
-import type { ContaCorrenteComSaldo } from './types'
+import type { AjusteSaldo, ContaCorrenteComSaldo } from './types'
 
 const ENTIDADES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ENTIDADES[c])
@@ -180,6 +180,7 @@ fieldset.opcoes{border:0;padding:0;margin:var(--space-4) 0}fieldset.opcoes legen
 @media (min-width:1180px){.painel-passos{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .vazio{display:grid;justify-items:center;gap:var(--space-2);padding:var(--space-8) var(--space-4);text-align:center;color:var(--fg-secondary)}.vazio .ic{width:2rem;height:2rem}.vazio p{margin:0}
 .convite select,.convite input[type=date]{width:auto}
+.convite details.ajustes{flex-basis:100%;margin-top:var(--space-1)}.ajustes ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}.ajustes li{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);font-size:14px}.ajustes .num{font-variant-numeric:tabular-nums}
 @media (min-width:640px){.kpis{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:420px){.comandos{grid-template-columns:1fr}}
 /* movimento */
@@ -463,26 +464,38 @@ export const ERROS_CC: Record<string, string> = {
 }
 export const AVISOS_CC: Record<string, string> = {
   criada: 'Conta criada.',
-  salva: 'Conta atualizada.',
+  salva: 'Conta atualizada. Se o saldo mudou, o ajuste ficou no histórico.',
   favorita: 'Conta favorita atualizada.',
   desativada: 'Conta desativada.',
   reativada: 'Conta reativada.',
 }
 
-// valor do campo "saldo" ao editar: 1.234,56 | -50,00 | 0,00 (formatBRL devolve "-R$ 50,00")
-const saldoCampo = (c: ContaCorrenteComSaldo) => formatBRL(c.saldoInicial).replace('R$ ', '')
+// valor do campo "saldo atual" ao editar: 1.234,56 | -50,00 | 0,00 (formatBRL devolve "-R$ 50,00")
+const saldoCampo = (c: ContaCorrenteComSaldo) => formatBRL(c.saldo).replace('R$ ', '')
 
-const itemContaCorrente = (c: ContaCorrenteComSaldo) => {
+// diferença do ajuste com sinal e seta (Trade UI): +R$ 180,00 ↗ / −R$ 62,40 ↘
+const diferenca = (v: number) =>
+  `<span class="var ${v >= 0 ? 'bom' : 'ruim'}">${v >= 0 ? '+' : '−'}${formatBRL(Math.abs(v))} <span aria-hidden="true">${v >= 0 ? '↗' : '↘'}</span></span>`
+
+const historicoAjustes = (ajustes: AjusteSaldo[]) =>
+  ajustes.length
+    ? `<details class="ajustes"><summary>Histórico de ajustes (${ajustes.length})</summary><ul>${ajustes
+        .map((a) => `<li><span class="sub">${dataHora(a.em)}</span> <span class="num">${formatBRL(a.antes)} → ${formatBRL(a.depois)}</span> ${diferenca(a.depois - a.antes)}</li>`)
+        .join('')}</ul></details>`
+    : ''
+
+const itemContaCorrente = (c: ContaCorrenteComSaldo, ajustes: AjusteSaldo[] = []) => {
   const oculto = `<input type="hidden" name="id" value="${esc(c.id)}">`
   const acao = (rota: string, rotulo: string) => `<form method="post" action="/contas-correntes/${rota}">${oculto}<button class="${BTN_PEQUENO}">${rotulo}</button></form>`
   const status = [c.favorita ? '<span class="chip chip-ok">Favorita</span>' : '', !c.ativa ? '<span class="chip">Desativada</span>' : ''].join('')
   const favoritar = c.ativa && !c.favorita ? acao('favoritar', 'Tornar favorita') : ''
   const alternar = c.favorita ? '' : c.ativa ? acao('desativar', 'Desativar') : acao('reativar', 'Reativar')
-  const editar = `<form method="post" action="/contas-correntes/editar" style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap">${oculto}<input name="nome" type="text" maxlength="40" required value="${esc(c.nome)}" aria-label="Nome de @${esc(c.apelido)}"><input name="saldo" type="text" inputmode="decimal" value="${esc(saldoCampo(c))}" aria-label="Saldo inicial de @${esc(c.apelido)}"><button class="${BTN_PEQUENO}">Salvar</button></form>`
-  return `<li class="convite"><div><strong>${esc(c.nome)}</strong> <code>@${esc(c.apelido)}</code><div class="sub">Saldo atual: ${formatBRL(c.saldo)}</div></div>${status}${editar}${favoritar}${alternar}</li>`
+  const editar = `<form method="post" action="/contas-correntes/editar" style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap">${oculto}<input name="nome" type="text" maxlength="40" required value="${esc(c.nome)}" aria-label="Nome de @${esc(c.apelido)}"><input name="saldo" type="text" inputmode="decimal" value="${esc(saldoCampo(c))}" aria-label="Saldo atual de @${esc(c.apelido)}"><button class="${BTN_PEQUENO}">Salvar</button></form>`
+  return `<li class="convite"><div><strong>${esc(c.nome)}</strong> <code>@${esc(c.apelido)}</code><div class="sub">Saldo atual: ${formatBRL(c.saldo)}</div></div>${status}${editar}${favoritar}${alternar}${historicoAjustes(ajustes.filter((a) => a.contaCorrenteId === c.id))}</li>`
 }
 
-export const paginaContasCorrentes = (email: string, admin: boolean, contas: ContaCorrenteComSaldo[], mensagem: { erro?: string; ok?: string } = {}, perfil?: Perfil) => {
+export const paginaContasCorrentes = (email: string, admin: boolean, contas: ContaCorrenteComSaldo[], mensagem: { erro?: string; ok?: string } = {}, perfil?: Perfil, ajustes: AjusteSaldo[] = []) => {
+  const item = (c: ContaCorrenteComSaldo) => itemContaCorrente(c, ajustes)
   // desativadas ficam recolhidas (<details> nativo: a CSP não permite script inline); a favorita é sempre ativa
   const ativas = contas.filter((c) => c.ativa)
   const desativadas = contas.filter((c) => !c.ativa)
@@ -490,7 +503,7 @@ export const paginaContasCorrentes = (email: string, admin: boolean, contas: Con
     'contas-correntes',
     email,
     admin ? 'admin' : 'usuario',
-    `<main id="conteudo">${topo('Contas correntes', 'Os lançamentos vão para a conta favorita, ou para a que você indicar com @apelido')}${aviso(mensagem.erro)}${aviso(mensagem.ok, 'ok')}<div class="grade duas"><div class="cartao c5"><h2>Nova conta</h2><form method="post" action="/contas-correntes">${campo({ nome: 'apelido', rotulo: 'Apelido (usado no WhatsApp, ex.: @nubank)', extra: 'maxlength="20" pattern="[a-z0-9_-]{1,20}" autocapitalize="none"' })}${campo({ nome: 'nome', rotulo: 'Nome', extra: 'maxlength="40"' })}<div class="campo"><label for="saldo">Saldo inicial (opcional)</label><input id="saldo" name="saldo" type="text" inputmode="decimal" placeholder="0,00"></div><button class="${BTN}">Adicionar conta</button></form></div><div class="cartao c7"><h2>Suas contas</h2>${ativas.length ? `<ul class="convites">${ativas.map(itemContaCorrente).join('')}</ul>` : vazio('banco', 'Nenhuma conta ainda.')}${desativadas.length ? `<details class="desativadas"><summary>Mostrar contas desativadas (${desativadas.length})</summary><ul class="convites">${desativadas.map(itemContaCorrente).join('')}</ul></details>` : ''}</div></div></main>`,
+    `<main id="conteudo">${topo('Contas correntes', 'Os lançamentos vão para a conta favorita, ou para a que você indicar com @apelido')}${aviso(mensagem.erro)}${aviso(mensagem.ok, 'ok')}<div class="grade duas"><div class="cartao c5"><h2>Nova conta</h2><form method="post" action="/contas-correntes">${campo({ nome: 'apelido', rotulo: 'Apelido (usado no WhatsApp, ex.: @nubank)', extra: 'maxlength="20" pattern="[a-z0-9_-]{1,20}" autocapitalize="none"' })}${campo({ nome: 'nome', rotulo: 'Nome', extra: 'maxlength="40"' })}<div class="campo"><label for="saldo">Saldo inicial (opcional)</label><input id="saldo" name="saldo" type="text" inputmode="decimal" placeholder="0,00"></div><button class="${BTN}">Adicionar conta</button></form></div><div class="cartao c7"><h2>Suas contas</h2>${ativas.length ? `<ul class="convites">${ativas.map(item).join('')}</ul>` : vazio('banco', 'Nenhuma conta ainda.')}${desativadas.length ? `<details class="desativadas"><summary>Mostrar contas desativadas (${desativadas.length})</summary><ul class="convites">${desativadas.map(item).join('')}</ul></details>` : ''}</div></div></main>`,
     '',
     perfil,
   )
