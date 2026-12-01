@@ -678,3 +678,28 @@ describe('dashboard: seletor de conta', () => {
     expect(paginaDashboard('a@x.com', ind, false)).not.toContain('<select')
   })
 })
+
+describe('paginaDashboard: por pessoa', () => {
+  const ind = (vazio = false) =>
+    montarIndicadores(vazio ? [{ ano: 2026, mes: 9, receitas: 0, despesas: 0 }] : [{ ano: 2026, mes: 9, receitas: 150000, despesas: 25000 }], { receitas: [], despesas: [] })
+  const pessoas = [
+    { remetente: 'a@lid', nome: '<b>x</b>', receitas: 0, despesas: 123000 },
+    { remetente: '5511@s.whatsapp.net', nome: null, receitas: 300000, despesas: 54000 },
+  ]
+
+  it('tabela com pessoa, despesas e receitas; nome escapado; sem nome cai no telefone', () => {
+    const html = paginaDashboard('ana@x.com', ind(), false, undefined, [], '', '2026-09', pessoas)
+    expect(html).toContain('Por pessoa')
+    expect(html).toMatch(/<th[^>]*>Pessoa<\/th><th[^>]*>Despesas<\/th><th[^>]*>Receitas<\/th>/)
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(html).not.toContain('<b>x</b>')
+    expect(html).toContain('+5511')
+    expect(html).toContain('R$ 1.230,00')
+    expect(html).toContain('R$ 3.000,00')
+  })
+
+  it('sem pessoas no mês avisa; sem nenhum lançamento não mostra o cartão', () => {
+    expect(paginaDashboard('ana@x.com', ind(), false, undefined, [], '', '2026-09', [])).toContain('Sem lançamentos neste mês.')
+    expect(paginaDashboard('ana@x.com', ind(true), false, undefined, [], '', '2026-09', pessoas)).not.toContain('Por pessoa')
+  })
+})

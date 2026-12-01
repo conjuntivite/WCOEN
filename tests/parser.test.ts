@@ -218,3 +218,24 @@ describe('parse: transferência (/t)', () => {
     },
   )
 })
+
+describe('parse: /quem', () => {
+  it.each([
+    ['/quem', { tipo: 'quem', relatorio: 'mensal' }],
+    ['/quem hoje', { tipo: 'quem', relatorio: 'hoje' }],
+    ['/quem semanal', { tipo: 'quem', relatorio: 'semanal' }],
+    ['/QUEM anual', { tipo: 'quem', relatorio: 'anual' }],
+    ['/quem hoje @nubank', { tipo: 'quem', relatorio: 'hoje', contaCorrente: 'nubank' }],
+    ['/quem @nubank', { tipo: 'quem', relatorio: 'mensal', contaCorrente: 'nubank' }],
+  ])('%j', (entrada, esperado) => {
+    expect(parse(entrada)).toEqual(esperado)
+  })
+
+  it.each([['/quem ontem'], ['/quem @a @b'], ['/quem mensal 2']])('uso incorreto: %j', (entrada) => {
+    expect(parse(entrada)).toEqual({ tipo: 'uso', comando: 'quem' })
+  })
+
+  it('/q não é atalho', () => {
+    expect(parse('/q')).toBeNull()
+  })
+})

@@ -616,6 +616,8 @@ describe('Service: falhas', () => {
     desfazerUltimo: vi.fn().mockRejectedValue(new Error('mongo fora')),
     balancete: vi.fn().mockRejectedValue(new Error('mongo fora')),
     extrato: vi.fn().mockRejectedValue(new Error('mongo fora')),
+    porPessoa: vi.fn().mockRejectedValue(new Error('mongo fora')),
+    registrarPar: vi.fn().mockRejectedValue(new Error('mongo fora')),
     serieMensal: vi.fn().mockRejectedValue(new Error('mongo fora')),
   }
 
@@ -921,5 +923,79 @@ describe('Service: saldo estilo app de banco', () => {
     await s.handle(msg('/t 500 @nubank', '2026-09-14T12:00:00Z'))
     const t = (await s.handle(msg('/extrato')))!.texto
     expect(t).toContain('📅 *14/09*\n💰 Saldo do dia: *R$ 2.500,00*')
+  })
+})
+
+describe('Service: nome de quem lançou', () => {
+  it('lançamento e transferência gravam o remetenteNome da mensagem', async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.handle({ ...msg('/d mercado 10'), remetenteNome: 'Ana' })
+    await s.handle({ ...msg('/t 5 @nubank'), remetenteNome: 'Ana' })
+    const itens = await repo.extrato({ de: new Date(0), ate: new Date('2100-01-01T00:00:00Z') })
+    expect(itens.map((l) => [l.tipo, l.remetenteNome])).toEqual([['despesa', 'Ana'], ['transferencia', 'Ana']])
+  })
+})
+
+describe('Service: /quem', () => {
+  const comPessoas = async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.handle({ ...msg('/d mercado 10', '2026-09-14T12:00:00Z'), remetente: 'a@lid', remetenteNome: 'Ana' })
+    await s.handle({ ...msg('/d luz 30 @nubank', '2026-09-15T11:00:00Z'), remetente: 'b@lid', remetenteNome: 'João' })
+    await s.handle({ ...msg('/r venda 5', '2026-08-20T12:00:00Z'), remetente: 'a@lid' }) // mês anterior
+    return s
+  }
+
+  it('sem período: mês atual, uma pessoa por bloco', async () => {
+    const t = (await (await comPessoas()).handle(msg('/quem')))?.texto
+    expect(t).toBe('👥 *QUEM LANÇOU*\n_Setembro/2026_\n\n──────────────\n\n👤 *João*\n🔴 Despesas: *R$ 30,00*\n🟢 Receitas: *R$ 0,00*\n\n👤 *Ana*\n🔴 Despesas: *R$ 10,00*\n🟢 Receitas: *R$ 0,00*')
+  })
+
+  it('hoje usa o dia atual; @conta filtra; anual soma o ano', async () => {
+    const s = await comPessoas()
+    expect((await s.handle(msg('/quem hoje')))?.texto).toBe('👥 *QUEM LANÇOU*\n_15/09/2026_\n\n──────────────\n\n👤 *João*\n🔴 Despesas: *R$ 30,00*\n🟢 Receitas: *R$ 0,00*')
+    expect((await s.handle(msg('/quem @principal')))?.texto).not.toContain('João')
+    expect((await s.handle(msg('/quem anual')))?.texto).toContain('🟢 Receitas: *R$ 5,00*')
+  })
+
+  it('@inexistente responde conta não encontrada, sem "nenhum lançamento foi registrado"', async () => {
+    const t = (await (await comPessoas()).handle(msg('/quem @xyz')))?.texto ?? ''
+    expect(t).toContain('CONTA NÃO ENCONTRADA')
+    expect(t).not.toContain('Nenhum lançamento foi registrado')
+  })
+
+  it('não responde a mensagem recuperada; uso errado dá a dica; está na /ajuda', async () => {
+    const s = await comPessoas()
+    expect(await s.handle(msg('/quem'), { recuperada: true })).toBeNull()
+    expect((await s.handle(msg('/quem ontem')))?.texto).toContain('/quem hoje')
+    expect((await s.handle(msg('/ajuda')))?.texto).toContain('/quem')
+  })
+})
+
+describe('Service.registrarRemetente', () => {
+  it('par PN + LID faz porPessoa juntar as duas identidades', async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.registrarRemetente('5511@s.whatsapp.net', '99@lid')
+    await s.handle({ ...msg('/d mercado 10', undefined, 'p1'), remetente: '5511@s.whatsapp.net' })
+    await s.handle({ ...msg('/d farmácia 20', undefined, 'p2'), remetente: '99@lid' })
+    expect(await repo.porPessoa(mes)).toHaveLength(1)
+  })
+
+  it('par inválido não grava nada', async () => {
+    const registrarPar = vi.fn()
+    const s = new Service({ ...({} as Repo), registrarPar }, contasEmMemoria(), agora)
+    await s.registrarRemetente('5511@s.whatsapp.net', undefined)
+    await s.registrarRemetente('5511@s.whatsapp.net', '5522@s.whatsapp.net')
+    expect(registrarPar).not.toHaveBeenCalled()
+  })
+
+  it('repo rejeitando: resolve sem lançar e loga', async () => {
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registrarPar = vi.fn().mockRejectedValue(new Error('mongo fora'))
+    const s = new Service({ ...({} as Repo), registrarPar }, contasEmMemoria(), agora)
+    await expect(s.registrarRemetente('5511@s.whatsapp.net', '99@lid')).resolves.toBeUndefined()
+    expect(erro).toHaveBeenCalled()
   })
 })

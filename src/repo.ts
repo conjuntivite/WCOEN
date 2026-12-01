@@ -1,6 +1,7 @@
 import type { Pool } from 'pg'
+import { juntarPessoas, type ParPnLid } from './pessoas'
 import { intervaloDoMes, mesesTerminandoEm } from './period'
-import type { Balancete, Intervalo, Lancamento, Leitura, MesSerie, Natureza, NovoLancamento, Repo, TipoLancamento } from './types'
+import type { Balancete, Intervalo, Lancamento, Leitura, LinhaPessoa, MesSerie, Natureza, NovoLancamento, Repo, TipoLancamento } from './types'
 
 type Row = {
   tipo: TipoLancamento
@@ -36,8 +37,8 @@ class PgRepo implements Repo {
   async add(l: NovoLancamento) {
     try {
       await this.pool.query(
-        'INSERT INTO lancamentos (conta_id, tipo, conta, valor, remetente, msg_id, data, enviado_em, conta_corrente_id, conta_destino_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-        [this.contaId, l.tipo, l.conta, l.valor, l.remetente, l.msgId, l.data, l.enviadoEm, l.contaCorrenteId, l.contaDestinoId ?? null],
+        'INSERT INTO lancamentos (conta_id, tipo, conta, valor, remetente, remetente_nome, msg_id, data, enviado_em, conta_corrente_id, conta_destino_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+        [this.contaId, l.tipo, l.conta, l.valor, l.remetente, l.remetenteNome ?? null, l.msgId, l.data, l.enviadoEm, l.contaCorrenteId, l.contaDestinoId ?? null],
       )
       return 'ok' as const
     } catch (err) {
@@ -86,6 +87,38 @@ class PgRepo implements Repo {
     return { receitas: linhas('receita'), despesas: linhas('despesa') }
   }
 
+  async porPessoa(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<LinhaPessoa[]> {
+    const [somas, nomes, pares] = await Promise.all([
+      this.pool.query<{ remetente: string; receitas: string; despesas: string }>(
+        `SELECT remetente,
+           COALESCE(SUM(valor) FILTER (WHERE tipo = 'receita'), 0)::bigint AS receitas,
+           COALESCE(SUM(valor) FILTER (WHERE tipo = 'despesa'), 0)::bigint AS despesas
+         FROM lancamentos
+         WHERE conta_id = $1 AND desfeito_em IS NULL AND tipo <> 'transferencia' AND data >= $2 AND data < $3
+           AND ($4::text IS NULL OR conta_corrente_id = $4)
+         GROUP BY remetente`,
+        [this.contaId, intervalo.de, intervalo.ate, contaCorrenteId ?? null],
+      ),
+      // nome mais recente de cada remetente, em qualquer período (inclusive desfeitos)
+      this.pool.query<{ remetente: string; nome: string; em: Date; seq: string }>(
+        `SELECT DISTINCT ON (remetente) remetente, remetente_nome AS nome, enviado_em AS em, id AS seq
+         FROM lancamentos WHERE conta_id = $1 AND remetente_nome IS NOT NULL
+         ORDER BY remetente, enviado_em DESC, id DESC`,
+        [this.contaId],
+      ),
+      this.pool.query<ParPnLid>('SELECT pn, lid FROM remetentes_equivalentes WHERE conta_id = $1', [this.contaId]),
+    ])
+    return juntarPessoas(
+      somas.rows.map((r) => ({ remetente: r.remetente, receitas: Number(r.receitas), despesas: Number(r.despesas) })),
+      nomes.rows.map((r) => ({ ...r, seq: Number(r.seq) })),
+      pares.rows,
+    )
+  }
+
+  async registrarPar(par: ParPnLid) {
+    await this.pool.query('INSERT INTO remetentes_equivalentes (conta_id, pn, lid) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [this.contaId, par.pn, par.lid])
+  }
+
   async serieMensal(ate: Date, meses: number, contaCorrenteId?: string): Promise<MesSerie[]> {
     const lista = mesesTerminandoEm(ate, meses)
     const primeiro = lista[0]
@@ -126,6 +159,14 @@ export async function criarRepo(pool: Pool) {
     CREATE INDEX IF NOT EXISTS lancamentos_cc ON lancamentos (conta_corrente_id);
     ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS conta_destino_id TEXT;
     CREATE INDEX IF NOT EXISTS lancamentos_cc_destino ON lancamentos (conta_destino_id);
+    ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS remetente_nome TEXT;
+    CREATE TABLE IF NOT EXISTS remetentes_equivalentes (
+      conta_id TEXT NOT NULL,
+      pn TEXT NOT NULL,
+      lid TEXT NOT NULL,
+      visto_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (conta_id, pn, lid)
+    );
   `)
   return {
     repoDe: (contaId: string) => new PgRepo(pool, contaId) as Repo,

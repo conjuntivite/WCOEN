@@ -7,7 +7,7 @@ import { NOTA_ARQUIVO, NOTA_CABECALHO, NOTA_DESLIGADA, NOTA_FALHOU, NOTA_LIMITE,
 class SocketFalso {
   ouvintes: Record<string, Array<(dados: any) => void>> = {}
   ev = { on: (evento: string, f: (dados: any) => void) => { (this.ouvintes[evento] ??= []).push(f) } }
-  user = { id: '5511999999999:1@s.whatsapp.net' }
+  user: { id: string; name?: string; lid?: string } = { id: '5511999999999:1@s.whatsapp.net' }
   enviadas: { jid: string; texto: string }[] = []
   sendMessage = vi.fn(async (jid: string, c: { text: string }) => {
     this.enviadas.push({ jid, texto: c.text })
@@ -37,6 +37,7 @@ function montar(extra: Partial<DepsSessoes> = {}) {
   const socks: SocketFalso[] = []
   const relogio = { ms: AGORA_S * 1000 }
   const handle = vi.fn(async (_m: Mensagem, _o: { recuperada?: boolean }): Promise<Resposta | null> => ({ texto: 'ok', lancou: false }))
+  const registrarRemetente = vi.fn(async (_r: string, _a: string | undefined) => {})
   const grupos = new Map<string, string>()
   const conectadas = new Map<string, boolean>()
   const deps: DepsSessoes = {
@@ -47,7 +48,7 @@ function montar(extra: Partial<DepsSessoes> = {}) {
       socks.push(s)
       return s
     },
-    criarService: () => ({ handle }),
+    criarService: () => ({ handle, registrarRemetente }),
     grupoDa: async (id) => grupos.get(id),
     salvarGrupo: vi.fn(async (id: string, g: string) => { grupos.set(id, g) }),
     marcarConectada: async (id, v) => { conectadas.set(id, v) },
@@ -55,7 +56,7 @@ function montar(extra: Partial<DepsSessoes> = {}) {
     agora: () => relogio.ms,
     ...extra,
   }
-  return { sessoes: criarSessoes(deps), socks, handle, grupos, conectadas, deps, relogio }
+  return { sessoes: criarSessoes(deps), socks, handle, registrarRemetente, grupos, conectadas, deps, relogio }
 }
 
 const abrir = async (m: ReturnType<typeof montar>, conta = 'a', i = 0) => {
@@ -195,6 +196,25 @@ describe('mensagens', () => {
     expect(m.handle.mock.calls[0][0]).toMatchObject({ msgId: 'certa', texto: 'luz 20' })
   })
 
+  it('repassa o nome de quem enviou: pushName, nome da sessão na própria mensagem, ou nada', async () => {
+    const m = montar()
+    m.grupos.set('a', 'g1@g.us')
+    await abrir(m)
+    const sock = m.socks[0]
+    sock.user.name = 'Bot'
+    const com = (id: string, fromMe: boolean, pushName?: string) => ({
+      type: 'notify',
+      messages: [{ key: { id, remoteJid: 'g1@g.us', fromMe, participant: fromMe ? undefined : 'u@s.whatsapp.net' }, pushName, message: { conversation: 'oi' }, messageTimestamp: AGORA_S + 10 }],
+    })
+    sock.emitir('messages.upsert', com('n1', false, 'Ana'))
+    sock.emitir('messages.upsert', com('n2', true))
+    sock.emitir('messages.upsert', com('n3', false, ''))
+    sock.emitir('messages.upsert', com('n4', false, ' Ana '))
+    sock.emitir('messages.upsert', com('n5', false, '   '))
+    await vi.waitFor(() => expect(m.handle).toHaveBeenCalledTimes(5))
+    expect(m.handle.mock.calls.map((c) => [c[0].msgId, c[0].remetenteNome])).toEqual([['n1', 'Ana'], ['n2', 'Bot'], ['n3', undefined], ['n4', 'Ana'], ['n5', undefined]])
+  })
+
   it('grupo salvo é carregado ao abrir e a resposta vai para o grupo', async () => {
     const m = montar()
     m.grupos.set('a', 'g1@g.us')
@@ -247,7 +267,7 @@ describe('mensagens', () => {
 
   it('erro ao tratar uma mensagem fica isolado: outra conta segue funcionando', async () => {
     const boa = vi.fn(async (): Promise<Resposta | null> => ({ texto: 'ok', lancou: false }))
-    const m = montar({ criarService: (id) => ({ handle: id === 'a' ? vi.fn().mockRejectedValue(new Error('boom')) : boa }) })
+    const m = montar({ criarService: (id) => ({ handle: id === 'a' ? vi.fn().mockRejectedValue(new Error('boom')) : boa, registrarRemetente: async () => {} }) })
     m.grupos.set('a', 'g1@g.us')
     m.grupos.set('b', 'g1@g.us')
     await abrir(m, 'a', 0)
@@ -588,5 +608,56 @@ describe('nota por foto', () => {
     m.socks[0].emitir('messages.upsert', upsert('g1@g.us', '/ok'))
     await vi.waitFor(() => expect(m.socks[0].enviadas.map((e) => e.texto).at(-1)).toBe(NOTA_NADA_PENDENTE))
     expect(m.handle).not.toHaveBeenCalled()
+  })
+})
+
+describe('par telefone↔código', () => {
+  const msgDe = (key: object, message: object, jid = 'g1@g.us') => ({ type: 'notify', messages: [{ key: { id: `par${++n}`, remoteJid: jid, ...key }, message, messageTimestamp: AGORA_S + 10 }] })
+  const comGrupo = async () => {
+    const m = montar()
+    m.grupos.set('a', 'g1@g.us')
+    await abrir(m)
+    return m
+  }
+  const solta = () => new Promise((r) => setTimeout(r, 20))
+
+  it('texto: registra o par antes do handle', async () => {
+    const m = await comGrupo()
+    m.socks[0].emitir('messages.upsert', msgDe({ fromMe: false, participant: '5511@s.whatsapp.net', participantAlt: '99@lid' }, { conversation: '/d mercado 10' }))
+    await solta()
+    expect(m.registrarRemetente).toHaveBeenCalledWith('5511@s.whatsapp.net', '99@lid')
+    expect(m.registrarRemetente.mock.invocationCallOrder[0]).toBeLessThan(m.handle.mock.invocationCallOrder[0])
+  })
+
+  it('foto de nota e "ok" solto também registram', async () => {
+    const m = await comGrupo()
+    const k = { fromMe: false, participant: '5511@s.whatsapp.net', participantAlt: '99@lid' }
+    m.socks[0].emitir('messages.upsert', msgDe(k, { imageMessage: { caption: '', mimetype: 'image/jpeg', fileLength: 1000 } }))
+    m.socks[0].emitir('messages.upsert', msgDe(k, { conversation: 'ok' }))
+    await solta()
+    expect(m.registrarRemetente).toHaveBeenCalledTimes(2)
+  })
+
+  it('fromMe usa o id e o lid do próprio socket', async () => {
+    const m = await comGrupo()
+    m.socks[0].user = { id: '5511999999999:1@s.whatsapp.net', lid: '77:1@lid' }
+    m.socks[0].emitir('messages.upsert', msgDe({ fromMe: true }, { conversation: '/d mercado 10' }))
+    await solta()
+    expect(m.registrarRemetente).toHaveBeenCalledWith('5511999999999@s.whatsapp.net', '77@lid')
+  })
+
+  it('outro grupo não registra', async () => {
+    const m = await comGrupo()
+    m.socks[0].emitir('messages.upsert', msgDe({ fromMe: false, participant: '5511@s.whatsapp.net', participantAlt: '99@lid' }, { conversation: '/d mercado 10' }, 'g2@g.us'))
+    await solta()
+    expect(m.registrarRemetente).not.toHaveBeenCalled()
+  })
+
+  it('registrarRemetente rejeitando não impede o handle', async () => {
+    const m = await comGrupo()
+    m.registrarRemetente.mockRejectedValue(new Error('x'))
+    m.socks[0].emitir('messages.upsert', msgDe({ fromMe: false, participant: '5511@s.whatsapp.net', participantAlt: '99@lid' }, { conversation: '/d mercado 10' }))
+    await solta()
+    expect(m.handle).toHaveBeenCalled()
   })
 })

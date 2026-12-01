@@ -7,9 +7,10 @@ export type Comando =
   | { tipo: 'lancamento'; natureza: Natureza; conta: string; valor: number; data?: DataLanc; contaCorrente?: string }
   | { tipo: 'balancete'; relatorio: 'hoje' | Relatorio; contaCorrente?: string } // 'hoje' = extrato do dia
   | { tipo: 'auditoria'; relatorio: Relatorio }
+  | { tipo: 'quem'; relatorio: 'hoje' | Relatorio; contaCorrente?: string } // receitas e despesas por pessoa que lançou
   | { tipo: 'extrato'; pagina: number; contaCorrente?: string } // extrato completo da conta, paginado
   | { tipo: 'contas' } // lista as contas correntes
-  | { tipo: 'uso'; comando: 'balancete' | 'auditoria' | 'extrato' | 'despesa' | 'receita' | 'transferencia' } // uso incorreto: o service responde a dica
+  | { tipo: 'uso'; comando: 'balancete' | 'auditoria' | 'quem' | 'extrato' | 'despesa' | 'receita' | 'transferencia' } // uso incorreto: o service responde a dica
   | { tipo: 'transferencia'; valor: number; data?: DataLanc; origem?: string; destino: string } // origem ausente = a conta favorita
   | { tipo: 'desfazer' }
   | { tipo: 'ajuda' }
@@ -17,13 +18,14 @@ export type Comando =
 const MAX_CONTA = 40
 
 // só vale mensagem que começa com "/"; "/d" é despesa, por isso desfazer não tem atalho
-type Nome = 'despesa' | 'receita' | 'balancete' | 'extrato' | 'auditoria' | 'desfazer' | 'ajuda' | 'contas' | 'transferencia'
+type Nome = 'despesa' | 'receita' | 'balancete' | 'extrato' | 'auditoria' | 'desfazer' | 'ajuda' | 'contas' | 'transferencia' | 'quem'
 const COMANDOS = new Map<string, Nome>([
   ['d', 'despesa'], ['despesa', 'despesa'], ['r', 'receita'], ['receita', 'receita'],
   ['b', 'balancete'], ['balancete', 'balancete'], ['e', 'extrato'], ['extrato', 'extrato'],
   ['a', 'auditoria'], ['auditoria', 'auditoria'], ['desfazer', 'desfazer'], ['h', 'ajuda'], ['ajuda', 'ajuda'],
   ['c', 'contas'], ['contas', 'contas'], ['saldo', 'contas'],
   ['t', 'transferencia'], ['transferencia', 'transferencia'],
+  ['quem', 'quem'], // sem atalho: "/q" fica livre
 ])
 const DIA_MES = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/
 const APELIDO = /^@([a-z0-9_-]{1,20})$/ // a mensagem já chega minúscula
@@ -73,12 +75,13 @@ export function parse(texto: string): Comando | null {
     return !marcaInvalida && /^\d{1,6}$/.test(pagina) && Number(pagina) >= 1 ? { tipo: 'extrato', pagina: Number(pagina), ...cc } : { tipo: 'uso', comando: 'extrato' }
   }
 
-  if (nome === 'balancete' || nome === 'auditoria') {
+  if (nome === 'balancete' || nome === 'auditoria' || nome === 'quem') {
     if (nome === 'auditoria' && marcas.length) return { tipo: 'uso', comando: nome } // a auditoria é sempre consolidada
     const relatorio = resto || (nome === 'balancete' ? 'hoje' : 'mensal')
-    const valido = relatorio === 'mensal' || relatorio === 'semanal' || relatorio === 'anual' || (relatorio === 'hoje' && nome === 'balancete')
+    const valido = relatorio === 'mensal' || relatorio === 'semanal' || relatorio === 'anual' || (relatorio === 'hoje' && nome !== 'auditoria')
     if (!valido || marcaInvalida) return { tipo: 'uso', comando: nome }
-    return nome === 'balancete' ? { tipo: 'balancete', relatorio, ...cc } : { tipo: 'auditoria', relatorio: relatorio as Relatorio }
+    if (nome === 'auditoria') return { tipo: 'auditoria', relatorio: relatorio as Relatorio }
+    return { tipo: nome, relatorio: relatorio as 'hoje' | Relatorio, ...cc }
   }
 
   // "/d conta valor [data] [@conta]": data opcional no fim ("15/09", "15/09/2026"); sem ela, o service usa a data de envio

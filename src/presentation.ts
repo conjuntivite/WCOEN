@@ -2,7 +2,7 @@
 // Sintaxe nativa: *negrito*, _itálico_, `código`. Padrão: emoji + TÍTULO em negrito, período em itálico, valores em negrito.
 import { formatBRL } from './money'
 import { rotuloDia, rotuloHora, rotuloMes } from './period'
-import type { ContaCorrenteComSaldo, Lancamento, Natureza, TipoLancamento } from './types'
+import type { ContaCorrenteComSaldo, Lancamento, LinhaPessoa, Natureza, TipoLancamento } from './types'
 
 // --- helpers -------------------------------------------------------------
 
@@ -87,6 +87,19 @@ export function resumoPeriodos(rel: string, blocos: BlocoPeriodo[], filtro?: str
   const saldoAtual = saldo === undefined ? [] : [blocoSaldo(saldo)]
   if (!blocos.length) return secoes(cab, ...saldoAtual, italic('Nenhum lançamento no período.'))
   return secoes(cab, ...saldoAtual, ...blocos.map((b) => `📅 ${bold(rotuloBonito(b.rotulo))}\n\n${totais(b.receitas, b.despesas)}`))
+}
+
+// quem lançou: o nome do WhatsApp; sem ele, o telefone (JID de número) ou o fim do código anônimo (@lid). Sem `limpar`: quem formata aplica
+export const rotuloPessoa = (remetente: string, nome: string | null) => {
+  if (nome) return nome
+  const [id, servidor] = remetente.split('@')
+  return servidor === 's.whatsapp.net' ? `+${id}` : `Sem nome (…${id.slice(-4)})`
+}
+
+export function quem(titulo: string, linhas: LinhaPessoa[], filtro?: string): string {
+  const cab = cabecalho('👥', 'QUEM LANÇOU', comFiltro(rotuloBonito(titulo), filtro))
+  if (!linhas.length) return secoes(cab, italic('Nenhum lançamento no período.'))
+  return secoes(cab, linhas.map((p) => `👤 ${bold(limpar(rotuloPessoa(p.remetente, p.nome)))}\n🔴 Despesas: ${bold(formatBRL(p.despesas))}\n🟢 Receitas: ${bold(formatBRL(p.receitas))}`).join('\n\n'))
 }
 
 // `saldos`: saldo atual e saldo ao fim de cada dia (chave = dataCompleta); ausente quando a conta filtrada está desativada
@@ -185,6 +198,7 @@ export const AJUDA = [
     `${cmd('/balancete mensal')}\n${italic('resumo dos últimos meses')}`,
     `${cmd('/balancete semanal')}\n${cmd('/balancete anual')}`,
   ].join('\n\n'),
+  [`👥 ${bold('POR PESSOA')}`, `${cmd('/quem')}\n${italic('quanto cada um lançou no mês')}\n\n${cmd('/quem hoje')}\n${cmd('/quem anual')}\n${cmd('/quem @conta')}`].join('\n\n'),
   [`🔎 ${bold('AUDITORIA')}`, `${cmd('/auditoria mensal')}\n${cmd('/auditoria semanal')}\n${cmd('/auditoria anual')}\n${italic('ranking e análise da IA')}`].join('\n\n'),
   [`📒 ${bold('EXTRATO')}`, `${cmd('/extrato')}\n${italic('do mais recente ao mais antigo')}\n\n${cmd('/extrato 2')}\n${italic('próxima página')}`].join('\n\n'),
   [`🏦 ${bold('CONTAS')}`, `${cmd('/contas')} ou ${cmd('/saldo')}\n${italic('contas e saldos')}\n\n${cmd('/balancete @conta')}\n${cmd('/extrato @conta')}\n${italic('relatório de uma conta só')}`, `🔁 Transferência entre contas\n${cmd('/t 500 @nubank @itau')}\n${italic('sai do primeiro, vai para o segundo')}\n${cmd('/t 500 @itau')}\n${italic('sai da conta favorita')}`].join('\n\n'),
@@ -199,6 +213,7 @@ export const recuperados = (n: number) =>
 const uso = (...comandos: string[]) => `${erro('⚠️', 'COMANDO INCOMPLETO', 'Use um destes:')}\n\n${comandos.map((c) => `👉 ${cmd(c)}`).join('\n')}`
 export const USO = {
   balancete: uso('/balancete', '/balancete mensal', '/balancete semanal', '/balancete anual', '/balancete @conta'),
+  quem: uso('/quem', '/quem hoje', '/quem semanal', '/quem anual', '/quem @conta'),
   auditoria: uso('/auditoria mensal', '/auditoria semanal', '/auditoria anual'),
   extrato: uso('/extrato', '/extrato 2', '/extrato @conta'),
   despesa: uso('/d mercado 45,90', '/d mercado 45,90 15/09', '/d mercado 45,90 @conta'),

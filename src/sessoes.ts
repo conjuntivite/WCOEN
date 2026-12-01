@@ -12,7 +12,7 @@ export type Visao = { estado: Estado; qr?: string; codigo?: string; aviso?: Avis
 // só o que usamos do WASocket; o adaptador real (src/baileys.ts) e o socket falso dos testes cumprem isto
 export type SocketMin = {
   ev: { on(evento: string, ouvinte: (dados: any) => void): void }
-  user?: { id: string }
+  user?: { id: string; name?: string; lid?: string }
   sendMessage(jid: string, conteudo: { text: string }): Promise<{ key: { id?: string | null } } | undefined>
   groupFetchAllParticipating(): Promise<Record<string, { id: string; subject: string }>>
   requestPairingCode(telefone: string): Promise<string>
@@ -20,7 +20,10 @@ export type SocketMin = {
   end(erro: Error | undefined): void
 }
 export type Auth = { state: AuthenticationState; saveCreds: () => Promise<unknown> }
-export type ServicoDaConta = { handle(msg: Mensagem, opcoes: { recuperada?: boolean }): Promise<Resposta | null> }
+export type ServicoDaConta = {
+  handle(msg: Mensagem, opcoes: { recuperada?: boolean }): Promise<Resposta | null>
+  registrarRemetente(remetente: string, alternativo: string | undefined): Promise<void>
+}
 
 export type DepsSessoes = {
   criarAuth: (contaId: string) => Promise<Auth>
@@ -272,6 +275,9 @@ export function criarSessoes(deps: DepsSessoes) {
     try {
       const id = m.key.id
       if (!id || !s.grupoId || m.key.remoteJid !== s.grupoId || s.enviados.has(id)) return
+      const remetente = m.key.fromMe ? jidNormalizedUser(s.sock?.user?.id ?? '') : (m.key.participant ?? '')
+      const alternativo = m.key.fromMe ? s.sock?.user?.lid : m.key.participantAlt
+      await s.service.registrarRemetente(remetente, alternativo ? jidNormalizedUser(alternativo) : undefined).catch(() => {})
       const conteudo = normalizeMessageContent(m.message) // desembrulha mensagens temporárias / visualização única
       if (conteudo?.imageMessage) {
         void lerNota(s, m, conteudo.imageMessage) // sem await: não segura a fila
@@ -302,11 +308,12 @@ export function criarSessoes(deps: DepsSessoes) {
 
       const ts = Number(m.messageTimestamp) || 0
       const enviadoEm = new Date((ts || agora() / 1000) * 1000)
-      const remetente = m.key.fromMe ? jidNormalizedUser(s.sock?.user?.id ?? '') : (m.key.participant ?? '')
+      // mensagem do próprio número pode vir sem pushName: usa o nome da sessão; sem espaço nas pontas (quebraria o *negrito*), vazio vira ausente
+      const remetenteNome = m.pushName?.trim() || (m.key.fromMe ? s.sock?.user?.name?.trim() : undefined) || undefined
       // enviada antes de reconectar = chegou enquanto o bot estava offline
       const recuperada = ts > 0 && ts < s.conectouEm - 2
 
-      const r = await s.service.handle({ msgId, remetente, texto, enviadoEm }, { recuperada })
+      const r = await s.service.handle({ msgId, remetente, remetenteNome, texto, enviadoEm }, { recuperada })
       if (msgId === s.previa?.id && (!r || r.lancou)) s.previa = undefined // lançada (ou já estava): não há mais o que confirmar
       if (!r) return
       if (recuperada && r.lancou) {

@@ -46,6 +46,7 @@ let mailer: ReturnType<typeof mailerFalso>
 const spies = {
   serie: vi.fn(async (..._a: unknown[]) => [{ ano: 2026, mes: 9, receitas: 123400, despesas: 5600 }]),
   balancete: vi.fn(async (..._a: unknown[]) => ({ receitas: [], despesas: [{ conta: 'mercado-teste', total: 5600 }] })),
+  porPessoa: vi.fn(async (..._a: unknown[]) => [{ remetente: 'a@lid', nome: 'Ana-teste', receitas: 0, despesas: 5600 }]),
 }
 let repoFalso: { repoDe: ReturnType<typeof vi.fn>; leitura: ReturnType<typeof vi.fn> }
 let cookieAdmin: string
@@ -65,7 +66,7 @@ beforeAll(async () => {
   contasCorrentes = await criarContasCorrentes(pool)
   repoFalso = {
     repoDe: vi.fn(),
-    leitura: vi.fn((_id: string) => ({ serieMensal: spies.serie, balancete: spies.balancete })),
+    leitura: vi.fn((_id: string) => ({ serieMensal: spies.serie, balancete: spies.balancete, porPessoa: spies.porPessoa })),
   }
   sessoes = sessoesFalsas()
   mailer = mailerFalso()
@@ -821,6 +822,18 @@ describe('dashboard por conta corrente', () => {
     expect(spies.serie).toHaveBeenLastCalledWith(expect.any(Date), 6, nu.id)
     await get('/dashboard?cc=nao-existe', cookie)
     expect(spies.serie).toHaveBeenLastCalledWith(expect.any(Date), 6, undefined)
+  })
+
+  it('por pessoa: lê o mês escolhido e a conta filtrada, e mostra o cartão', async () => {
+    const { cookie, conta } = await entrar()
+    await post('/contas-correntes', { apelido: 'nubank', nome: 'Nubank' }, { cookie })
+    const nu = (await contasCorrentes.doCliente(conta.id).porApelido('nubank'))!
+    const html = await (await get('/dashboard?mes=2026-11&cc=nubank', cookie)).text()
+    expect(spies.porPessoa).toHaveBeenLastCalledWith(intervaloDoMes(2026, 11), nu.id)
+    expect(html).toContain('Por pessoa')
+    expect(html).toContain('Ana-teste')
+    await get('/dashboard?mes=2026-11', cookie)
+    expect(spies.porPessoa).toHaveBeenLastCalledWith(intervaloDoMes(2026, 11), undefined)
   })
 
   it('?cc= de apelido de outro cliente é ignorado', async () => {
