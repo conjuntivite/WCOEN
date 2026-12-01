@@ -61,9 +61,8 @@ CREATE TABLE IF NOT EXISTS remetentes_equivalentes (
 
 ### Captura
 
-- `Mensagem` ganha `remetenteAlt?: string`.
-- `sessoes`: mensagem de outra pessoa → `remetenteAlt = m.key.participantAlt`; mensagem do próprio número → `remetenteAlt = sock.user.lid` (quando existe). Ambos passam por `jidNormalizedUser`.
-- `sessoes`, logo depois do filtro do grupo e antes de qualquer desvio (foto de nota, `ok`, texto vazio), chama o serviço da conta para registrar o par — assim toda mensagem do grupo conta, não só os comandos de texto. *(decisão do construtor: o `handle` só recebe textos)*. Regra: se `remetenteAlt` existe e o par (`remetente`, `remetenteAlt`) é exatamente um PN (`@s.whatsapp.net`) e um LID (`@lid`), em qualquer ordem, grava `(pn, lid)` com `ON CONFLICT DO NOTHING`. Qualquer outro formato (hosted, grupo, vazio, dois do mesmo tipo) é ignorado.
+- `sessoes`: mensagem de outra pessoa → alternativo = `m.key.participantAlt`; mensagem do próprio número → alternativo = `sock.user.lid` (quando existe). Ambos passam por `jidNormalizedUser`.
+- `sessoes`, logo depois do filtro do grupo e antes de qualquer desvio (foto de nota, `ok`, texto vazio), chama o serviço da conta para registrar o par — assim toda mensagem do grupo conta, não só os comandos de texto. *(decisão do construtor: o `handle` só recebe textos)*. Regra: se o alternativo existe e o par (`remetente`, alternativo) é exatamente um PN (`@s.whatsapp.net`) e um LID (`@lid`), em qualquer ordem, grava `(pn, lid)` com `ON CONFLICT DO NOTHING`. Qualquer outro formato (hosted, grupo, vazio, dois do mesmo tipo) é ignorado.
 - Falha ao gravar o par é logada e **não** impede o processamento da mensagem.
 
 ### Junção (uma função pura, compartilhada)
