@@ -88,4 +88,14 @@ describe('loadConfig', () => {
     expect(c.smtp).toMatchObject({ port: 465, from: 'no-reply@exemplo.com' })
   })
 
+
+  it('WA_VERSION é opcional e vira [maior, menor, revisão]', () => {
+    expect(loadConfig(base).waVersion).toBeUndefined()
+    expect(loadConfig({ ...base, WA_VERSION: ' 2.3000.1056670190 ' }).waVersion).toEqual([2, 3000, 1056670190])
+  })
+
+  it('WA_VERSION fora do formato derruba o boot', () => {
+    expect(() => loadConfig({ ...base, WA_VERSION: '2.3000' })).toThrow(/WA_VERSION/)
+    expect(() => loadConfig({ ...base, WA_VERSION: 'v2.3000.1' })).toThrow(/WA_VERSION/)
+  })
 })
