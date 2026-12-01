@@ -208,8 +208,10 @@ describe('mensagens', () => {
     sock.emitir('messages.upsert', com('n1', false, 'Ana'))
     sock.emitir('messages.upsert', com('n2', true))
     sock.emitir('messages.upsert', com('n3', false, ''))
-    await vi.waitFor(() => expect(m.handle).toHaveBeenCalledTimes(3))
-    expect(m.handle.mock.calls.map((c) => [c[0].msgId, c[0].remetenteNome])).toEqual([['n1', 'Ana'], ['n2', 'Bot'], ['n3', undefined]])
+    sock.emitir('messages.upsert', com('n4', false, ' Ana '))
+    sock.emitir('messages.upsert', com('n5', false, '   '))
+    await vi.waitFor(() => expect(m.handle).toHaveBeenCalledTimes(5))
+    expect(m.handle.mock.calls.map((c) => [c[0].msgId, c[0].remetenteNome])).toEqual([['n1', 'Ana'], ['n2', 'Bot'], ['n3', undefined], ['n4', 'Ana'], ['n5', undefined]])
   })
 
   it('grupo salvo é carregado ao abrir e a resposta vai para o grupo', async () => {

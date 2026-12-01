@@ -303,8 +303,8 @@ export function criarSessoes(deps: DepsSessoes) {
       const ts = Number(m.messageTimestamp) || 0
       const enviadoEm = new Date((ts || agora() / 1000) * 1000)
       const remetente = m.key.fromMe ? jidNormalizedUser(s.sock?.user?.id ?? '') : (m.key.participant ?? '')
-      // mensagem do próprio número pode vir sem pushName: usa o nome da sessão; string vazia vira ausente
-      const remetenteNome = m.pushName || (m.key.fromMe ? s.sock?.user?.name : undefined) || undefined
+      // mensagem do próprio número pode vir sem pushName: usa o nome da sessão; sem espaço nas pontas (quebraria o *negrito*), vazio vira ausente
+      const remetenteNome = m.pushName?.trim() || (m.key.fromMe ? s.sock?.user?.name?.trim() : undefined) || undefined
       // enviada antes de reconectar = chegou enquanto o bot estava offline
       const recuperada = ts > 0 && ts < s.conectouEm - 2
 
