@@ -178,6 +178,7 @@ export function criarSessoes(deps: DepsSessoes) {
     s.timerQr = undefined
     const eraQr = s.estado === 'aguardando_qr'
     s.sock = undefined
+    if (codigo !== DisconnectReason.restartRequired) log(s, 'conexão fechada', `código ${codigo ?? '?'} (tentativa ${s.tentativa})`)
     if (codigo === DisconnectReason.loggedOut) {
       mudar(s, { estado: 'desconectado', qr: undefined, codigo: undefined, aviso: 'sessao_encerrada' })
       Promise.all([deps.apagarAuth(s.contaId), deps.marcarConectada(s.contaId, false)]).catch((err) => log(s, 'loggedOut', err))
