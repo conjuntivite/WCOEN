@@ -20,6 +20,8 @@ export interface Repo {
 export type Leitura = Pick<Repo, 'balancete' | 'serieMensal'> // o que o dashboard lê; sem escrita
 export type ContaCorrente = { id: string; apelido: string; nome: string; saldoInicial: number; favorita: boolean; ativa: boolean }
 export type ContaCorrenteComSaldo = ContaCorrente & { saldo: number }
+// mudança de saldo feita pela tela (não é lançamento: fica fora do extrato e do dashboard); valores em centavos
+export type AjusteSaldo = { contaCorrenteId: string; em: Date; antes: number; depois: number }
 // as contas correntes de UM cliente, como o Service as enxerga
 export interface ContasDoCliente {
   favorita(): Promise<ContaCorrente> // cria a "Principal" se o cliente ainda não tem nenhuma

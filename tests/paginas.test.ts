@@ -623,6 +623,32 @@ describe('página de contas correntes', () => {
     expect(paginaContasCorrentes('a@x.com', false, lista.slice(0, 2), {})).not.toContain('<details class="desativadas">')
   })
 
+  it('campo "Saldo atual" vem preenchido com o saldo atual (não o inicial)', () => {
+    const c = { id: 'k1', apelido: 'carteira', nome: 'Carteira', saldoInicial: 28000, favorita: false, ativa: true, saldo: 25000 }
+    const h = paginaContasCorrentes('a@x.com', false, [c], {})
+    expect(h).toContain('value="250,00"')
+    expect(h).not.toContain('value="280,00"')
+    expect(h).toContain('aria-label="Saldo atual de @carteira"')
+    expect(h).not.toContain('Histórico de ajustes') // sem ajustes, sem bloco
+    expect(h).toContain('<input type="hidden" name="saldo_exibido" value="25000">') // saldo da tela: igual ao enviado = só renomear
+  })
+
+  it('histórico de ajustes recolhido por conta: data em Brasília, antes → depois e diferença com sinal e seta', () => {
+    const c = { id: 'k1', apelido: 'carteira', nome: 'Carteira', saldoInicial: 28000, favorita: false, ativa: true, saldo: 25000 }
+    const outra = { id: 'k2', apelido: 'nu', nome: 'Nu', saldoInicial: 0, favorita: false, ativa: true, saldo: 0 }
+    const h = paginaContasCorrentes('a@x.com', false, [c, outra], {}, undefined, [
+      { contaCorrenteId: 'k1', em: new Date('2026-12-01T13:42:00Z'), antes: 7000, depois: 25000 },
+      { contaCorrenteId: 'k1', em: new Date('2026-11-15T21:03:00Z'), antes: 31240, depois: 25000 },
+    ])
+    expect(h.match(/<details class="ajustes">/g)).toHaveLength(1) // só a conta com ajustes
+    expect(h).toContain('<summary>Histórico de ajustes (2)</summary>')
+    expect(h).toContain('01/12/2026, 10:42')
+    expect(h).toContain('R$ 70,00 → R$ 250,00')
+    expect(h).toContain('<span class="var bom">+R$ 180,00 <span aria-hidden="true">↗</span></span>')
+    expect(h).toContain('<span class="var ruim">−R$ 62,40 <span aria-hidden="true">↘</span></span>')
+    expect(h).not.toMatch(/<details class="ajustes"[^>]*open/)
+  })
+
   it('formulário de criar com rótulos; menu marca a página atual', () => {
     expect(html).toMatch(/<label[^>]*for="apelido"/)
     expect(html).toMatch(/<label[^>]*for="nome"/)

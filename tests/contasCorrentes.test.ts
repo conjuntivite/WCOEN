@@ -8,6 +8,7 @@ const pool = new Pool({ connectionString: URL })
 let cc: ContasCorrentes
 
 beforeEach(async () => {
+  await pool.query('DROP TABLE IF EXISTS ajustes_saldo')
   await pool.query('DROP TABLE IF EXISTS contas_correntes')
   await pool.query('DROP TABLE IF EXISTS lancamentos')
   await criarRepo(pool)
@@ -119,14 +120,56 @@ describe('saldo', () => {
 })
 
 describe('editar', () => {
-  it('muda nome e saldo inicial, nunca o apelido, e só do próprio cliente', async () => {
-    const r = await cc.criar('c1', { apelido: 'nubank', nome: 'Nubank', saldoInicial: 0 })
-    const id = r.ok ? r.conta.id : ''
-    expect(await cc.editar('c1', id, { nome: 'Nu Conta', saldoInicial: -5000 })).toBe('ok')
-    expect(await cc.doCliente('c1').porApelido('nubank')).toMatchObject({ nome: 'Nu Conta', saldoInicial: -5000 })
-    expect(await cc.editar('c1', id, { nome: '  ', saldoInicial: 0 })).toBe('nome_invalido')
-    expect(await cc.editar('c2', id, { nome: 'Invasor', saldoInicial: 0 })).toBe('nao_encontrada')
-    expect(await cc.doCliente('c1').porApelido('nubank')).toMatchObject({ nome: 'Nu Conta' })
+  const criada = async (cliente: string, apelido: string, saldoInicial: number) => {
+    const r = await cc.criar(cliente, { apelido, nome: apelido.toUpperCase(), saldoInicial })
+    if (!r.ok) throw new Error(r.erro)
+    return r.conta
+  }
+
+  it('recebe o saldo atual: recalcula o saldo inicial e registra o ajuste', async () => {
+    const conta = await criada('c1', 'carteira', 10000)
+    await lancar('c1', conta.id, 'despesa', 3000) // saldo atual 70,00
+    expect(await cc.editar('c1', conta.id, { nome: 'Carteira', saldo: 25000 })).toBe('ok')
+    expect((await cc.listar('c1')).find((x) => x.id === conta.id)).toMatchObject({ nome: 'Carteira', saldo: 25000, saldoInicial: 28000 })
+    expect(await cc.ajustes('c1')).toEqual([{ contaCorrenteId: conta.id, em: expect.any(Date), antes: 7000, depois: 25000 }])
+  })
+
+  it('salvar com o mesmo saldo (só o nome) não registra ajuste; nunca muda o apelido', async () => {
+    const conta = await criada('c1', 'nu', -5000)
+    expect(await cc.editar('c1', conta.id, { nome: 'Nu Conta', saldo: -5000 })).toBe('ok')
+    expect(await cc.ajustes('c1')).toEqual([])
+    expect(await cc.doCliente('c1').porApelido('nu')).toMatchObject({ nome: 'Nu Conta', saldoInicial: -5000 })
+  })
+
+  it('sem saldo só renomeia: não mexe no saldo nem registra ajuste', async () => {
+    const conta = await criada('c1', 'carteira', 10000)
+    await lancar('c1', conta.id, 'despesa', 3000)
+    expect(await cc.editar('c1', conta.id, { nome: 'Carteira' })).toBe('ok')
+    expect((await cc.listar('c1')).find((x) => x.id === conta.id)).toMatchObject({ nome: 'Carteira', saldo: 7000, saldoInicial: 10000 })
+    expect(await cc.ajustes('c1')).toEqual([])
+    expect(await cc.editar('c2', conta.id, { nome: 'Invasor' })).toBe('nao_encontrada')
+  })
+
+  it('conta de outro cliente: nao_encontrada, sem ajuste; nome inválido não grava nada', async () => {
+    const conta = await criada('c1', 'nu', 0)
+    expect(await cc.editar('c2', conta.id, { nome: 'Invasor', saldo: 1 })).toBe('nao_encontrada')
+    expect(await cc.editar('c1', conta.id, { nome: '  ', saldo: 1 })).toBe('nome_invalido')
+    expect(await cc.ajustes('c1')).toEqual([])
+    expect(await cc.ajustes('c2')).toEqual([])
+    expect(await cc.doCliente('c1').porApelido('nu')).toMatchObject({ nome: 'NU', saldoInicial: 0 })
+  })
+
+  it('o "antes" considera transferências e ignora desfeitos; guarda só os 10 últimos por conta, mais recente primeiro', async () => {
+    const a = await criada('c1', 'a', 0)
+    const b = await criada('c1', 'b', 0)
+    await transferir('c1', a.id, b.id, 1000)
+    await lancar('c1', a.id, 'receita', 999, true) // desfeito: não conta
+    await cc.editar('c1', a.id, { nome: 'A', saldo: 0 })
+    expect((await cc.ajustes('c1'))[0]).toMatchObject({ contaCorrenteId: a.id, antes: -1000, depois: 0 })
+    for (let i = 1; i <= 11; i++) await cc.editar('c1', b.id, { nome: 'B', saldo: i })
+    const deB = (await cc.ajustes('c1')).filter((x) => x.contaCorrenteId === b.id)
+    expect(deB.map((x) => x.depois)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2])
+    expect((await cc.ajustes('c1')).filter((x) => x.contaCorrenteId === a.id)).toHaveLength(1)
   })
 })
 
