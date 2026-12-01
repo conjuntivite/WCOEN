@@ -144,6 +144,8 @@ describe('conexão e estados', () => {
     expect(m.sessoes.visao('a')).toEqual({ estado: 'desconectado', aviso: 'sessao_assumida' })
     await vi.advanceTimersByTimeAsync(120_000)
     expect(m.socks).toHaveLength(1)
+    // quem assumiu é outra instância com o mesmo banco (ex.: a nova, num deploy): a marca "conectada" é dela
+    expect(m.conectadas.get('a')).toBe(true)
   })
 
   it('queda de rede: mostra "conectando" e reconecta com backoff', async () => {
@@ -226,6 +228,21 @@ describe('mensagens', () => {
     expect(m.socks[0].enviadas).toEqual([])
     await vi.advanceTimersByTimeAsync(5000)
     expect(m.socks[0].enviadas.map((e) => e.texto)).toEqual([recuperados(1)])
+  })
+
+  it('envio que nunca volta não trava a fila: depois do prazo, loga e segue para a próxima mensagem', async () => {
+    vi.useFakeTimers()
+    const m = montar()
+    m.grupos.set('a', 'g1@g.us')
+    await abrir(m)
+    m.socks[0].sendMessage.mockImplementationOnce(() => new Promise(() => {})) // WhatsApp não responde ao envio
+    m.socks[0].emitir('messages.upsert', upsert('g1@g.us', '/r salario 10 @ailos', undefined, 'presa'))
+    m.socks[0].emitir('messages.upsert', upsert('g1@g.us', '/ajuda', undefined, 'seguinte'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(m.handle).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(m.handle.mock.calls.map((c) => c[0].msgId)).toEqual(['presa', 'seguinte'])
+    expect(console.error).toHaveBeenCalledWith('[conta a] mensagem presa:', expect.stringContaining('presa'))
   })
 
   it('erro ao tratar uma mensagem fica isolado: outra conta segue funcionando', async () => {
