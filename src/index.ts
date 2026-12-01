@@ -40,7 +40,7 @@ const extratorNota = config.openrouter?.visionModel ? criarExtratorOpenRouter({ 
 const sessoes = criarSessoes({
   criarAuth: (id) => criarAuthState(banco.pool, id, config.chaveCripto),
   apagarAuth: (id) => apagarAuth(banco.pool, id),
-  criarSocket: criarSocketBaileys,
+  criarSocket: (auth) => criarSocketBaileys(auth, config.waVersion),
   criarService: (id) => new Service(repo.repoDe(id), contasCorrentes.doCliente(id), undefined, auditor),
   grupoDa: async (id) => (await contas.porId(id))?.grupoId,
   salvarGrupo: (id, grupoId, nome) => contas.definirGrupo(id, grupoId, nome),
