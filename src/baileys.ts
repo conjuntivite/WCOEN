@@ -11,6 +11,6 @@ export async function criarSocketBaileys(auth: Auth, versaoFixa?: [number, numbe
 }
 
 function criar(auth: Auth, version: [number, number, number]): SocketMin {
-  const sock = makeWASocket({ version, auth: auth.state, logger: pino({ level: 'silent' }), markOnlineOnConnect: false })
+  const sock = makeWASocket({ version, auth: auth.state, logger: pino({ level: 'error' }) /* erros de descriptografia e envio aparecem no log; 'silent' escondia mensagens descartadas */, markOnlineOnConnect: false })
   return sock as unknown as SocketMin // o WASocket tem estes métodos; o tipo mínimo evita acoplar os testes ao Baileys
 }

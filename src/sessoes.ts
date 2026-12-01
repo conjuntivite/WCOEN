@@ -68,6 +68,7 @@ const CACHE_GRUPOS_MS = 60_000
 const MIMES_NOTA = new Set(['image/jpeg', 'image/png', 'image/webp'])
 export const MAX_BYTES_NOTA = 5 * 1024 * 1024
 const PREVIA_PENDENTE_MS = 30 * 60_000 // o /ok solto só confirma prévia recente
+const PRAZO_MENSAGEM_MS = 90_000 // sendMessage do Baileys pode nunca voltar; sem prazo, uma mensagem trava a fila da conta inteira
 
 export function criarSessoes(deps: DepsSessoes) {
   const max = deps.maxSessoes ?? 20
@@ -144,7 +145,7 @@ export function criarSessoes(deps: DepsSessoes) {
       ouvir(s, sock, 'messages.upsert', ({ messages, type }: { messages: WAMessage[]; type: string }) => {
         // 'append' = mensagens que chegaram offline (e ecos dos envios do próprio bot, barrados por `enviados`)
         if (type !== 'notify' && type !== 'append') return
-        for (const m of messages) s.fila = s.fila.then(() => tratar(s, m))
+        for (const m of messages) s.fila = s.fila.then(() => comPrazo(s, m))
       })
     } catch (err) {
       log(s, 'abrir', err)
@@ -185,8 +186,8 @@ export function criarSessoes(deps: DepsSessoes) {
       return
     }
     if (codigo === DisconnectReason.connectionReplaced) {
+      // não desmarca no banco: quem assumiu é outra instância com as mesmas credenciais (num deploy, a nova); a marca é dela
       mudar(s, { estado: 'desconectado', qr: undefined, codigo: undefined, aviso: 'sessao_assumida' })
-      deps.marcarConectada(s.contaId, false).catch((err) => log(s, 'replaced', err))
       return
     }
     if (codigo === DisconnectReason.restartRequired) {
@@ -253,6 +254,18 @@ export function criarSessoes(deps: DepsSessoes) {
       log(s, 'nota', err)
       await enviar(s, NOTA_FALHOU).catch(() => {})
     }
+  }
+
+  // a mensagem presa continua rodando em segundo plano; só a fila deixa de esperar por ela
+  function comPrazo(s: Sessao, m: WAMessage) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const prazo = new Promise<void>((ok) => {
+      timer = setTimeout(() => {
+        log(s, 'mensagem presa', `${m.key.id} sem terminar em ${PRAZO_MENSAGEM_MS / 1000} s; seguindo a fila`)
+        ok()
+      }, PRAZO_MENSAGEM_MS)
+    })
+    return Promise.race([tratar(s, m), prazo]).finally(() => clearTimeout(timer))
   }
 
   async function tratar(s: Sessao, m: WAMessage) {
