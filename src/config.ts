@@ -12,6 +12,7 @@ export type Config = {
   smtp?: { host: string; port: number; user: string; pass: string; from: string } // opcional: sem SMTP_HOST, o link de redefinição só é logado no console
   waVersion?: [number, number, number] // opcional: fixa a versão do WhatsApp Web anunciada no handshake (o Render leva 429 ao lê-la em web.whatsapp.com)
   resend?: { apiKey: string; from: string } // opcional: e-mail por API HTTPS (vale no Render gratuito, que bloqueia SMTP); tem prioridade sobre o SMTP
+  brevo?: { apiKey: string; from: string } // opcional: e-mail por API HTTPS com remetente verificado, sem domínio próprio; tem prioridade sobre Resend e SMTP
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -42,6 +43,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   const resend = env.RESEND_API_KEY ? { apiKey: env.RESEND_API_KEY, from: env.RESEND_FROM || 'WCOEN <onboarding@resend.dev>' } : undefined
 
+  let brevo: Config['brevo']
+  if (env.BREVO_API_KEY) {
+    if (!env.BREVO_FROM) throw new Error('BREVO_FROM não definido no .env (obrigatório com BREVO_API_KEY: o e-mail remetente verificado no Brevo)')
+    brevo = { apiKey: env.BREVO_API_KEY, from: env.BREVO_FROM }
+  }
+
   const wa = env.WA_VERSION?.trim()
   if (wa && !/^\d+\.\d+\.\d+$/.test(wa)) throw new Error('WA_VERSION deve ter o formato 2.3000.1234567890 (veja client_revision em https://web.whatsapp.com/sw.js)')
   const waVersion = wa ? (wa.split('.').map(Number) as [number, number, number]) : undefined
@@ -57,6 +64,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     openrouter,
     smtp,
     resend,
+    brevo,
     waVersion,
   }
 }

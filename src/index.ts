@@ -7,7 +7,7 @@ import { criarContas, criarLimitador } from './contas'
 import { criarContasCorrentes } from './contasCorrentes'
 import { criarConvites } from './convites'
 import { conectarPostgres } from './db'
-import { criarMailer, criarMailerResend } from './mailer'
+import { criarMailer, criarMailerBrevo, criarMailerResend } from './mailer'
 import { criarExtratorOpenRouter, lerAte } from './nota'
 import { criarRepo } from './repo'
 import { Service } from './service'
@@ -30,7 +30,7 @@ const repo = await criarRepo(banco.pool)
 const contasCorrentes = await criarContasCorrentes(banco.pool) // depois de criarRepo: a migração lê `lancamentos`
 await garantirTabelaAuth(banco.pool)
 
-const mailer = config.resend ? criarMailerResend(config.resend) : config.smtp ? criarMailer(config.smtp) : undefined
+const mailer = config.brevo ? criarMailerBrevo(config.brevo) : config.resend ? criarMailerResend(config.resend) : config.smtp ? criarMailer(config.smtp) : undefined
 
 // auditor só existe com OPENROUTER_API_KEY + OPENROUTER_MODEL; sem ele, o comando auditoria avisa que a IA está desligada
 const auditor = config.openrouter ? criarAuditorOpenRouter(config.openrouter) : undefined

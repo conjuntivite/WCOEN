@@ -45,3 +45,18 @@ export function criarMailerResend(op: { apiKey: string; from: string }, fetchFn:
     },
   }
 }
+
+// Brevo por HTTPS: aceita um único e-mail remetente verificado (ex.: um Gmail), sem domínio próprio
+export function criarMailerBrevo(op: { apiKey: string; from: string }, fetchFn: typeof fetch = fetch): Mailer {
+  return {
+    async enviarRedefinicaoSenha(destino, link) {
+      const res = await fetchFn('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': op.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ sender: { name: 'WCOEN', email: op.from }, to: [{ email: destino }], subject: assunto, textContent: corpoTexto(link), htmlContent: corpoHtml(link) }),
+        signal: AbortSignal.timeout(15000),
+      })
+      if (!res.ok) throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 200)}`)
+    },
+  }
+}

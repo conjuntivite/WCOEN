@@ -34,7 +34,7 @@ flowchart LR
   WEB --> REPO
   SES --> AUTH
   REPO & CON & AUTH --> PG[(PostgreSQL)]
-  WEB --> MAIL["Resend (HTTPS) ou SMTP"]
+  WEB --> MAIL["Brevo / Resend (HTTPS) ou SMTP"]
 ```
 
 É um processo só. Ele mantém as sessões do WhatsApp de todos os clientes conectados (até `MAX_SESSOES`, padrão
@@ -47,7 +47,7 @@ desenvolvimento quanto no `Dockerfile`.
 2. Cria os repositórios. Cada um garante as próprias tabelas (`CREATE TABLE IF NOT EXISTS` + `ALTER ... ADD
    COLUMN IF NOT EXISTS`), então não há ferramenta de migração separada. A ordem importa: `contasCorrentes`
    migra os lançamentos antigos para a conta "Principal" e por isso vem depois de `repo`.
-3. Liga, se configurados, o mailer (Resend tem prioridade sobre SMTP), o auditor (`OPENROUTER_API_KEY` +
+3. Liga, se configurados, o mailer (Brevo, depois Resend, depois SMTP), o auditor (`OPENROUTER_API_KEY` +
    `OPENROUTER_MODEL`) e o extrator de nota (`OPENROUTER_VISION_MODEL`).
 4. Cria `sessoes` e o portal (`web`) e reabre, de forma escalonada, as sessões que estavam conectadas antes do
    reinício.
@@ -73,7 +73,7 @@ desenvolvimento quanto no `Dockerfile`.
 | `contasCorrentes.ts` | Contas correntes por cliente: apelido fixo, favorita, saldo inicial e desativação (nunca exclusão). Migração idempotente para a conta "Principal". |
 | `dashboard.ts` | Indicadores do `/dashboard`: saldo, receitas e despesas do mês com a variação, tendência de 6 meses e despesas por categoria. |
 | `web.ts` / `paginas.ts` | Portal HTTP (`node:http`) com HTML gerado no servidor e o Trade UI (tokens inline e fontes em `/ds/*`). Rotas: `/`, `/saude`, `/cadastro`, `/entrar`, `/sair`, `/esqueci-senha`, `/redefinir-senha`, `/painel` (conexão do WhatsApp e escolha do grupo), `/dashboard`, `/contas-correntes`, `/perfil` e `/admin`. |
-| `mailer.ts` | E-mail de redefinição de senha pelo Resend (API HTTPS, porque o Render gratuito bloqueia SMTP) ou por SMTP (`nodemailer`). Sem nenhum dos dois, o link só é registrado no log. |
+| `mailer.ts` | E-mail de redefinição de senha pelo Brevo (remetente verificado, sem domínio próprio) ou Resend (APIs HTTPS, porque o Render gratuito bloqueia SMTP) ou por SMTP (`nodemailer`). Sem nenhum dos dois, o link só é registrado no log. |
 | `config.ts` / `db.ts` | Validação do `.env` e pool do `pg`. Com `?sslmode=require`, o TLS é montado à mão: o driver descartaria o `rejectUnauthorized: false` exigido pelo Supabase. |
 | `cli/senha.ts` | `npm run senha -- email nova-senha` (operação). |
 
