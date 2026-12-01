@@ -490,7 +490,7 @@ const itemContaCorrente = (c: ContaCorrenteComSaldo, ajustes: AjusteSaldo[] = []
   const status = [c.favorita ? '<span class="chip chip-ok">Favorita</span>' : '', !c.ativa ? '<span class="chip">Desativada</span>' : ''].join('')
   const favoritar = c.ativa && !c.favorita ? acao('favoritar', 'Tornar favorita') : ''
   const alternar = c.favorita ? '' : c.ativa ? acao('desativar', 'Desativar') : acao('reativar', 'Reativar')
-  const editar = `<form method="post" action="/contas-correntes/editar" style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap">${oculto}<input name="nome" type="text" maxlength="40" required value="${esc(c.nome)}" aria-label="Nome de @${esc(c.apelido)}"><input name="saldo" type="text" inputmode="decimal" value="${esc(saldoCampo(c))}" aria-label="Saldo atual de @${esc(c.apelido)}"><button class="${BTN_PEQUENO}">Salvar</button></form>`
+  const editar = `<form method="post" action="/contas-correntes/editar" style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap">${oculto}<input type="hidden" name="saldo_exibido" value="${c.saldo}"><input name="nome" type="text" maxlength="40" required value="${esc(c.nome)}" aria-label="Nome de @${esc(c.apelido)}"><input name="saldo" type="text" inputmode="decimal" value="${esc(saldoCampo(c))}" aria-label="Saldo atual de @${esc(c.apelido)}"><button class="${BTN_PEQUENO}">Salvar</button></form>`
   return `<li class="convite"><div><strong>${esc(c.nome)}</strong> <code>@${esc(c.apelido)}</code><div class="sub">Saldo atual: ${formatBRL(c.saldo)}</div></div>${status}${editar}${favoritar}${alternar}${historicoAjustes(ajustes.filter((a) => a.contaCorrenteId === c.id))}</li>`
 }
 

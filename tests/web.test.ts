@@ -768,6 +768,15 @@ describe('contas correntes', () => {
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'Nu Conta', saldo: '  ' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=saldo_invalido')
     expect((await contasCorrentes.listar(conta.id)).find((c) => c.id === nu.id)!.saldo).toBe(1000) // vazio não zera
     expect(await contasCorrentes.ajustes(conta.id)).toMatchObject([{ contaCorrenteId: nu.id, antes: 0, depois: 1000 }])
+    // página aberta: entra uma despesa de 3,00 depois do GET; salvar só o nome (campo com o 10,00 da tela) não a apaga
+    await pool.query(
+      `INSERT INTO lancamentos (conta_id, tipo, conta, valor, remetente, msg_id, data, enviado_em, conta_corrente_id)
+       VALUES ($1,'despesa','x',300,'u',gen_random_uuid()::text,now(),now(),$2)`,
+      [conta.id, nu.id],
+    )
+    expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'Nu', saldo: '10,00', saldo_exibido: '1000' }, { cookie })).headers.get('location')).toBe('/contas-correntes?ok=salva')
+    expect((await contasCorrentes.listar(conta.id)).find((c) => c.id === nu.id)).toMatchObject({ nome: 'Nu', saldo: 700 })
+    expect(await contasCorrentes.ajustes(conta.id)).toHaveLength(1)
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: ' ', saldo: '10' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=nome_invalido')
     expect((await post('/contas-correntes/editar', { id: nu.id, nome: 'X', saldo: 'abc' }, { cookie })).headers.get('location')).toBe('/contas-correntes?erro=saldo_invalido')
     expect((await post('/contas-correntes/desativar', { id: nu.id }, { cookie })).headers.get('location')).toBe('/contas-correntes?ok=desativada')

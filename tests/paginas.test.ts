@@ -630,6 +630,7 @@ describe('página de contas correntes', () => {
     expect(h).not.toContain('value="280,00"')
     expect(h).toContain('aria-label="Saldo atual de @carteira"')
     expect(h).not.toContain('Histórico de ajustes') // sem ajustes, sem bloco
+    expect(h).toContain('<input type="hidden" name="saldo_exibido" value="25000">') // saldo da tela: igual ao enviado = só renomear
   })
 
   it('histórico de ajustes recolhido por conta: data em Brasília, antes → depois e diferença com sinal e seta', () => {

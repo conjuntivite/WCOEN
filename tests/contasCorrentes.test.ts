@@ -141,6 +141,15 @@ describe('editar', () => {
     expect(await cc.doCliente('c1').porApelido('nu')).toMatchObject({ nome: 'Nu Conta', saldoInicial: -5000 })
   })
 
+  it('sem saldo só renomeia: não mexe no saldo nem registra ajuste', async () => {
+    const conta = await criada('c1', 'carteira', 10000)
+    await lancar('c1', conta.id, 'despesa', 3000)
+    expect(await cc.editar('c1', conta.id, { nome: 'Carteira' })).toBe('ok')
+    expect((await cc.listar('c1')).find((x) => x.id === conta.id)).toMatchObject({ nome: 'Carteira', saldo: 7000, saldoInicial: 10000 })
+    expect(await cc.ajustes('c1')).toEqual([])
+    expect(await cc.editar('c2', conta.id, { nome: 'Invasor' })).toBe('nao_encontrada')
+  })
+
   it('conta de outro cliente: nao_encontrada, sem ajuste; nome inválido não grava nada', async () => {
     const conta = await criada('c1', 'nu', 0)
     expect(await cc.editar('c2', conta.id, { nome: 'Invasor', saldo: 1 })).toBe('nao_encontrada')

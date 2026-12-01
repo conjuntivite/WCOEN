@@ -143,9 +143,14 @@ export async function criarContasCorrentes(pool: Pool) {
 
     // `saldo` = saldo atual desejado: grava saldo_inicial = saldo − movimento e, se o saldo mudou, registra o ajuste.
     // shortcut: um lançamento gravado entre a leitura do movimento e o UPDATE desloca o saldo final; aceitável para um ajuste manual.
-    async editar(contaId: string, id: string, { nome, saldo }: { nome: string; saldo: number }): Promise<'ok' | 'nome_invalido' | 'nao_encontrada'> {
+    // sem `saldo`, só renomeia (a tela manda assim quando o campo não foi mexido: o saldo exibido pode já estar velho)
+    async editar(contaId: string, id: string, { nome, saldo }: { nome: string; saldo?: number }): Promise<'ok' | 'nome_invalido' | 'nao_encontrada'> {
       const n = nomeLimpo(nome)
       if (!nomeOk(n)) return 'nome_invalido'
+      if (saldo === undefined) {
+        const r = await pool.query('UPDATE contas_correntes SET nome = $3 WHERE id = $1 AND conta_id = $2', [id, contaId, n])
+        return r.rowCount ? 'ok' : 'nao_encontrada'
+      }
       const c = await pool.connect()
       try {
         await c.query('BEGIN')

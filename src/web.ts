@@ -327,7 +327,10 @@ export function criarWeb(op: OpcoesWeb): Server {
       const campoSaldo = f.get('saldo') ?? ''
       const saldo = campoSaldo.trim() ? parseSaldo(campoSaldo) : null // vazio aqui é engano, não "zerar a conta"
       if (saldo === null) return ir(res, '/contas-correntes?erro=saldo_invalido')
-      const r = await contasCorrentes.editar(conta.id, f.get('id') ?? '', { nome: f.get('nome') ?? '', saldo })
+      // campo igual ao saldo que a tela mostrava = não mexeu: só renomeia (um lançamento pode ter entrado depois de abrir a página)
+      const exibido = f.get('saldo_exibido') ?? ''
+      const mexeu = !/^-?\d+$/.test(exibido) || Number(exibido) !== saldo
+      const r = await contasCorrentes.editar(conta.id, f.get('id') ?? '', { nome: f.get('nome') ?? '', ...(mexeu && { saldo }) })
       return ir(res, r === 'ok' ? '/contas-correntes?ok=salva' : `/contas-correntes?erro=${r}`)
     }
     if (caminho === '/contas-correntes/favoritar') {
