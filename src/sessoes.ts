@@ -12,7 +12,7 @@ export type Visao = { estado: Estado; qr?: string; codigo?: string; aviso?: Avis
 // só o que usamos do WASocket; o adaptador real (src/baileys.ts) e o socket falso dos testes cumprem isto
 export type SocketMin = {
   ev: { on(evento: string, ouvinte: (dados: any) => void): void }
-  user?: { id: string }
+  user?: { id: string; name?: string }
   sendMessage(jid: string, conteudo: { text: string }): Promise<{ key: { id?: string | null } } | undefined>
   groupFetchAllParticipating(): Promise<Record<string, { id: string; subject: string }>>
   requestPairingCode(telefone: string): Promise<string>
@@ -303,10 +303,12 @@ export function criarSessoes(deps: DepsSessoes) {
       const ts = Number(m.messageTimestamp) || 0
       const enviadoEm = new Date((ts || agora() / 1000) * 1000)
       const remetente = m.key.fromMe ? jidNormalizedUser(s.sock?.user?.id ?? '') : (m.key.participant ?? '')
+      // mensagem do próprio número pode vir sem pushName: usa o nome da sessão; string vazia vira ausente
+      const remetenteNome = m.pushName || (m.key.fromMe ? s.sock?.user?.name : undefined) || undefined
       // enviada antes de reconectar = chegou enquanto o bot estava offline
       const recuperada = ts > 0 && ts < s.conectouEm - 2
 
-      const r = await s.service.handle({ msgId, remetente, texto, enviadoEm }, { recuperada })
+      const r = await s.service.handle({ msgId, remetente, remetenteNome, texto, enviadoEm }, { recuperada })
       if (msgId === s.previa?.id && (!r || r.lancou)) s.previa = undefined // lançada (ou já estava): não há mais o que confirmar
       if (!r) return
       if (recuperada && r.lancou) {

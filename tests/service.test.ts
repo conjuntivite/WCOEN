@@ -924,3 +924,14 @@ describe('Service: saldo estilo app de banco', () => {
     expect(t).toContain('📅 *14/09*\n💰 Saldo do dia: *R$ 2.500,00*')
   })
 })
+
+describe('Service: nome de quem lançou', () => {
+  it('lançamento e transferência gravam o remetenteNome da mensagem', async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.handle({ ...msg('/d mercado 10'), remetenteNome: 'Ana' })
+    await s.handle({ ...msg('/t 5 @nubank'), remetenteNome: 'Ana' })
+    const itens = await repo.extrato({ de: new Date(0), ate: new Date('2100-01-01T00:00:00Z') })
+    expect(itens.map((l) => [l.tipo, l.remetenteNome])).toEqual([['despesa', 'Ana'], ['transferencia', 'Ana']])
+  })
+})

@@ -5,7 +5,7 @@ import type { Auditor, DadosAuditoria } from './auditar'
 import { intervaloDaSemanaDomingo, intervaloDoAno, intervaloDoDia, intervaloDoMes, mesAtual, resolverData, rotuloDia, rotuloHora, rotuloMes } from './period'
 import type { ContasDoCliente, Lancamento, LinhaConta, Natureza, Repo } from './types'
 
-export type Mensagem = { msgId: string; remetente: string; texto: string; enviadoEm: Date }
+export type Mensagem = { msgId: string; remetente: string; remetenteNome?: string; texto: string; enviadoEm: Date } // remetenteNome = nome de WhatsApp de quem enviou, quando vem
 export type Resposta = { texto: string; lancou: boolean }
 
 export const POR_PAGINA = 20 // lançamentos por página do extrato
@@ -65,6 +65,7 @@ export class Service {
           conta: cmd.conta,
           valor: cmd.valor,
           remetente: msg.remetente,
+          remetenteNome: msg.remetenteNome,
           msgId: msg.msgId,
           data,
           enviadoEm: msg.enviadoEm,
@@ -101,6 +102,7 @@ export class Service {
           conta: 'transferência',
           valor: cmd.valor,
           remetente: msg.remetente,
+          remetenteNome: msg.remetenteNome,
           msgId: msg.msgId,
           data,
           enviadoEm: msg.enviadoEm,

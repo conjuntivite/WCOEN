@@ -7,7 +7,7 @@ import { NOTA_ARQUIVO, NOTA_CABECALHO, NOTA_DESLIGADA, NOTA_FALHOU, NOTA_LIMITE,
 class SocketFalso {
   ouvintes: Record<string, Array<(dados: any) => void>> = {}
   ev = { on: (evento: string, f: (dados: any) => void) => { (this.ouvintes[evento] ??= []).push(f) } }
-  user = { id: '5511999999999:1@s.whatsapp.net' }
+  user: { id: string; name?: string } = { id: '5511999999999:1@s.whatsapp.net' }
   enviadas: { jid: string; texto: string }[] = []
   sendMessage = vi.fn(async (jid: string, c: { text: string }) => {
     this.enviadas.push({ jid, texto: c.text })
@@ -193,6 +193,23 @@ describe('mensagens', () => {
     m.socks[0].emitir('messages.upsert', upsert('g1@g.us', 'luz 20', undefined, 'certa'))
     await vi.waitFor(() => expect(m.handle).toHaveBeenCalledTimes(1))
     expect(m.handle.mock.calls[0][0]).toMatchObject({ msgId: 'certa', texto: 'luz 20' })
+  })
+
+  it('repassa o nome de quem enviou: pushName, nome da sessão na própria mensagem, ou nada', async () => {
+    const m = montar()
+    m.grupos.set('a', 'g1@g.us')
+    await abrir(m)
+    const sock = m.socks[0]
+    sock.user.name = 'Bot'
+    const com = (id: string, fromMe: boolean, pushName?: string) => ({
+      type: 'notify',
+      messages: [{ key: { id, remoteJid: 'g1@g.us', fromMe, participant: fromMe ? undefined : 'u@s.whatsapp.net' }, pushName, message: { conversation: 'oi' }, messageTimestamp: AGORA_S + 10 }],
+    })
+    sock.emitir('messages.upsert', com('n1', false, 'Ana'))
+    sock.emitir('messages.upsert', com('n2', true))
+    sock.emitir('messages.upsert', com('n3', false, ''))
+    await vi.waitFor(() => expect(m.handle).toHaveBeenCalledTimes(3))
+    expect(m.handle.mock.calls.map((c) => [c[0].msgId, c[0].remetenteNome])).toEqual([['n1', 'Ana'], ['n2', 'Bot'], ['n3', undefined]])
   })
 
   it('grupo salvo é carregado ao abrir e a resposta vai para o grupo', async () => {
