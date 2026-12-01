@@ -16,7 +16,7 @@ Todo lançamento já grava `remetente` (o JID de quem mandou; `src/sessoes.ts:30
 - **Agrupamento:** por `remetente` (o ID). O rótulo de cada pessoa é o `remetente_nome` mais recente não nulo daquele ID. Sem nenhum nome, mostra o número (a parte do JID antes do `@`, quando for telefone) ou "Sem nome (…últimos 4)".
 - **Conta:** soma receitas e despesas. Ignora transferências e lançamentos desfeitos.
 - **Repo:** um método `porPessoa(intervalo, contaCorrenteId?)` que devolve `{ remetente, nome, receitas, despesas }[]`, ordenado por despesas (decrescente). Implementado no Postgres e no repo de memória dos testes (contrato).
-- **Comando no grupo:** `/pessoas` (atalho `/p`) com período `hoje | semanal | mensal | anual`. Sem período, vale o mês atual. Aceita `@apelido` da conta corrente, como o `/balancete`. Uso errado responde uma dica. Não responde em mensagem recuperada (como os outros relatórios). Entra na `/ajuda`.
+- **Comando no grupo:** `/quem` (sem atalho; já é curto e fácil de lembrar) com período `hoje | semanal | mensal | anual`. Sem período, vale o mês atual. Aceita `@apelido` da conta corrente, como o `/balancete`. Uso errado responde uma dica. Não responde em mensagem recuperada (como os outros relatórios). Entra na `/ajuda`.
   ```
   👥 Por pessoa — Dezembro/2026
   Ana: despesas R$ 1.230,00 · receitas R$ 0,00
