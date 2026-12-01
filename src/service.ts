@@ -1,4 +1,5 @@
 import { parse, type Comando, type Relatorio } from './parser'
+import { parDe } from './pessoas'
 import { formatBRL } from './money'
 import * as ui from './presentation'
 import type { Auditor, DadosAuditoria } from './auditar'
@@ -32,6 +33,16 @@ export class Service {
     private agora: () => Date = () => new Date(),
     private auditor?: Auditor,
   ) {}
+
+  // guarda o par telefone↔código de quem escreve no grupo; falha aqui nunca atrapalha o lançamento
+  async registrarRemetente(remetente: string, alternativo: string | undefined): Promise<void> {
+    try {
+      const par = parDe(remetente, alternativo)
+      if (par) await this.repo.registrarPar(par)
+    } catch (e) {
+      console.error('falha ao registrar par PN↔LID:', e)
+    }
+  }
 
   async handle(msg: Mensagem, opcoes: { recuperada?: boolean } = {}): Promise<Resposta | null> {
     if (this.tratadas.has(msg.msgId)) return null

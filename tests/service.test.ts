@@ -972,3 +972,30 @@ describe('Service: /quem', () => {
     expect((await s.handle(msg('/ajuda')))?.texto).toContain('/quem')
   })
 })
+
+describe('Service.registrarRemetente', () => {
+  it('par PN + LID faz porPessoa juntar as duas identidades', async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.registrarRemetente('5511@s.whatsapp.net', '99@lid')
+    await s.handle({ ...msg('/d mercado 10', undefined, 'p1'), remetente: '5511@s.whatsapp.net' })
+    await s.handle({ ...msg('/d farmácia 20', undefined, 'p2'), remetente: '99@lid' })
+    expect(await repo.porPessoa(mes)).toHaveLength(1)
+  })
+
+  it('par inválido não grava nada', async () => {
+    const registrarPar = vi.fn()
+    const s = new Service({ ...({} as Repo), registrarPar }, contasEmMemoria(), agora)
+    await s.registrarRemetente('5511@s.whatsapp.net', undefined)
+    await s.registrarRemetente('5511@s.whatsapp.net', '5522@s.whatsapp.net')
+    expect(registrarPar).not.toHaveBeenCalled()
+  })
+
+  it('repo rejeitando: resolve sem lançar e loga', async () => {
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registrarPar = vi.fn().mockRejectedValue(new Error('mongo fora'))
+    const s = new Service({ ...({} as Repo), registrarPar }, contasEmMemoria(), agora)
+    await expect(s.registrarRemetente('5511@s.whatsapp.net', '99@lid')).resolves.toBeUndefined()
+    expect(erro).toHaveBeenCalled()
+  })
+})
