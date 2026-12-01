@@ -85,16 +85,62 @@ describe('juntarPessoas', () => {
     expect(juntar([soma(LID, 0, 30)], [], [])[0].remetente).toBe(LID)
   })
 
-  it('conflito PN com dois LIDs: três linhas', () => {
-    const somas = [soma(PN, 0, 1), soma('l1@lid', 0, 2), soma('l2@lid', 0, 4)]
-    const s = juntar(somas, [], [{ pn: PN, lid: 'l1@lid' }, { pn: PN, lid: 'l2@lid' }])
-    expect(s).toHaveLength(3)
+  it('conflito PN com dois LIDs: três linhas, cada uma com seu valor e nome', () => {
+    const somas = [soma(PN, 1, 10), soma('l1@lid', 2, 20), soma('l2@lid', 4, 40)]
+    const nomes = [nome(PN, 'P', '2026-01-01', 1), nome('l1@lid', 'L1', '2026-01-01', 2), nome('l2@lid', 'L2', '2026-01-01', 3)]
+    const s = juntar(somas, nomes, [{ pn: PN, lid: 'l1@lid' }, { pn: PN, lid: 'l2@lid' }])
+    expect(s).toEqual([
+      { remetente: 'l2@lid', nome: 'L2', receitas: 4, despesas: 40 },
+      { remetente: 'l1@lid', nome: 'L1', receitas: 2, despesas: 20 },
+      { remetente: PN, nome: 'P', receitas: 1, despesas: 10 },
+    ])
   })
 
-  it('conflito LID com dois PNs: três linhas', () => {
-    const somas = [soma('p1@s.whatsapp.net', 0, 1), soma('p2@s.whatsapp.net', 0, 2), soma(LID, 0, 4)]
-    const s = juntar(somas, [], [{ pn: 'p1@s.whatsapp.net', lid: LID }, { pn: 'p2@s.whatsapp.net', lid: LID }])
-    expect(s).toHaveLength(3)
+  it('conflito LID com dois PNs: três linhas, cada uma com seu valor e nome', () => {
+    const p1 = 'p1@s.whatsapp.net'
+    const p2 = 'p2@s.whatsapp.net'
+    const somas = [soma(p1, 1, 10), soma(p2, 2, 20), soma(LID, 4, 40)]
+    const nomes = [nome(p1, 'P1', '2026-01-01', 1), nome(p2, 'P2', '2026-01-01', 2), nome(LID, 'L', '2026-01-01', 3)]
+    const s = juntar(somas, nomes, [{ pn: p1, lid: LID }, { pn: p2, lid: LID }])
+    expect(s).toEqual([
+      { remetente: LID, nome: 'L', receitas: 4, despesas: 40 },
+      { remetente: p2, nome: 'P2', receitas: 2, despesas: 20 },
+      { remetente: p1, nome: 'P1', receitas: 1, despesas: 10 },
+    ])
+  })
+
+  it('pares duplicados ainda juntam', () => {
+    const s = juntar([soma(PN, 0, 1), soma(LID, 0, 2)], [], [{ pn: PN, lid: LID }, { pn: PN, lid: LID }])
+    expect(s).toEqual([{ remetente: PN, nome: null, receitas: 0, despesas: 3 }])
+  })
+
+  it('par com os lados trocados é reordenado, nunca junta errado', () => {
+    const s = juntar([soma(PN, 0, 1), soma(LID, 0, 2)], [], [{ pn: LID, lid: PN }])
+    expect(s).toEqual([{ remetente: PN, nome: null, receitas: 0, despesas: 3 }])
+  })
+
+  it('par malformado é ignorado', () => {
+    const s = juntar([soma(PN, 0, 1), soma(LID, 0, 2)], [], [{ pn: PN, lid: 'x@hosted' }, { pn: 'abc', lid: LID }])
+    expect(s).toHaveLength(2)
+  })
+
+  it('nome de remetente ausente de somas não cria linha', () => {
+    const s = juntar([soma(PN, 0, 1)], [nome('outro@lid', 'Fulano', '2026-01-01', 1)], [])
+    expect(s).toEqual([{ remetente: PN, nome: null, receitas: 0, despesas: 1 }])
+  })
+
+  it('sufixo de aparelho em nomes ainda anexa o nome', () => {
+    const s = juntar([soma(PN, 0, 1)], [nome('5511:7@s.whatsapp.net', 'Zé', '2026-01-01', 1)], [])
+    expect(s[0].nome).toBe('Zé')
+  })
+
+  it('JID malformado não colapsa pessoas', () => {
+    const s = juntar([soma('abc', 1, 10), soma('xyz', 2, 20), soma('', 4, 40)], [nome('abc', 'A', '2026-01-01', 1)], [])
+    expect(s).toEqual([
+      { remetente: '', nome: null, receitas: 4, despesas: 40 },
+      { remetente: 'xyz', nome: null, receitas: 2, despesas: 20 },
+      { remetente: 'abc', nome: 'A', receitas: 1, despesas: 10 },
+    ])
   })
 
   it('sufixo de aparelho é o mesmo usuário', () => {

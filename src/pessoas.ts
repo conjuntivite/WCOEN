@@ -15,6 +15,9 @@ export function parDe(a: string, b: string | undefined): ParPnLid | null {
   return null
 }
 
+// Malformado normaliza para ''; mantém o valor cru para não fundir pessoas diferentes.
+const normalizar = (jid: string) => jidNormalizedUser(jid) || jid
+
 const somar = (m: Map<string, Set<string>>, k: string, v: string) => m.set(k, (m.get(k) ?? new Set()).add(v))
 
 // PN -> LID só quando um aponta exclusivamente para o outro; conflito não junta nada.
@@ -44,7 +47,7 @@ export function juntarPessoas(somas: SomaRemetente[], nomes: NomeRemetente[], pa
   const grupos = new Map<string, Grupo>()
 
   for (const s of somas) {
-    const jid = jidNormalizedUser(s.remetente)
+    const jid = normalizar(s.remetente)
     const id = identidade(jid)
     const g = grupos.get(id) ?? { receitas: 0, despesas: 0, remetente: pnDoLid.get(id) ?? jid }
     g.receitas += s.receitas
@@ -54,7 +57,7 @@ export function juntarPessoas(somas: SomaRemetente[], nomes: NomeRemetente[], pa
 
   // Nome de quem não lançou no período só entra se a pessoa já tem linha.
   for (const n of nomes) {
-    const g = grupos.get(identidade(jidNormalizedUser(n.remetente)))
+    const g = grupos.get(identidade(normalizar(n.remetente)))
     if (!g) continue
     const a = g.nome
     if (!a || n.em > a.em || (n.em.getTime() === a.em.getTime() && n.seq > a.seq)) g.nome = n
