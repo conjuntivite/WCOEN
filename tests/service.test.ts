@@ -616,6 +616,7 @@ describe('Service: falhas', () => {
     desfazerUltimo: vi.fn().mockRejectedValue(new Error('mongo fora')),
     balancete: vi.fn().mockRejectedValue(new Error('mongo fora')),
     extrato: vi.fn().mockRejectedValue(new Error('mongo fora')),
+    porPessoa: vi.fn().mockRejectedValue(new Error('mongo fora')),
     serieMensal: vi.fn().mockRejectedValue(new Error('mongo fora')),
   }
 

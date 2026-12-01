@@ -1,5 +1,5 @@
 import { intervaloDoMes, mesesTerminandoEm } from '../src/period'
-import type { Balancete, Intervalo, Lancamento, LinhaConta, MesSerie, Natureza, NovoLancamento, Repo } from '../src/types'
+import type { Balancete, Intervalo, Lancamento, LinhaConta, LinhaPessoa, MesSerie, Natureza, NovoLancamento, Repo } from '../src/types'
 
 export class MemoryRepo implements Repo {
   private itens: Lancamento[] = []
@@ -40,6 +40,27 @@ export class MemoryRepo implements Repo {
           .reduce((s, i) => s + i.valor, 0)
       return { ano, mes, receitas: soma('receita'), despesas: soma('despesa') }
     })
+  }
+
+  async porPessoa(intervalo: { de: Date; ate: Date }, contaCorrenteId?: string): Promise<LinhaPessoa[]> {
+    const linhas = new Map<string, LinhaPessoa>()
+    for (const i of this.itens) {
+      if (i.desfeitoEm || i.tipo === 'transferencia') continue
+      if (contaCorrenteId && i.contaCorrenteId !== contaCorrenteId) continue
+      if (i.data.getTime() < intervalo.de.getTime() || i.data.getTime() >= intervalo.ate.getTime()) continue
+      const l = linhas.get(i.remetente) ?? { remetente: i.remetente, nome: this.nomeDe(i.remetente), receitas: 0, despesas: 0 }
+      if (i.tipo === 'receita') l.receitas += i.valor
+      else l.despesas += i.valor
+      linhas.set(i.remetente, l)
+    }
+    return [...linhas.values()].sort((a, b) => b.despesas - a.despesas || b.receitas - a.receitas || (a.remetente < b.remetente ? -1 : 1))
+  }
+
+  // nome mais recente não nulo do remetente, em qualquer lançamento (desempate: inserção)
+  private nomeDe(remetente: string): string | null {
+    const comNome = this.itens.map((item, ordem) => ({ item, ordem })).filter((x) => x.item.remetente === remetente && x.item.remetenteNome)
+    comNome.sort((a, b) => b.item.enviadoEm.getTime() - a.item.enviadoEm.getTime() || b.ordem - a.ordem)
+    return comNome[0]?.item.remetenteNome ?? null
   }
 
   async balancete(intervalo: Intervalo, contaCorrenteId?: string): Promise<Balancete> {
