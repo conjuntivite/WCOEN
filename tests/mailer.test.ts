@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { criarMailer, criarMailerResend } from '../src/mailer'
+import { criarMailer, criarMailerBrevo, criarMailerResend } from '../src/mailer'
 
 describe('criarMailer', () => {
   const op = { host: 'smtp.exemplo.com', port: 587, user: 'bot@exemplo.com', pass: 'segredo', from: 'no-reply@exemplo.com' }
@@ -44,5 +44,26 @@ describe('criarMailerResend', () => {
     const p = criarMailerResend({ apiKey: 're_segredo', from: 'x' }, fetchFn as never).enviarRedefinicaoSenha('a@b.com', 'l')
     await expect(p).rejects.toThrow(/Resend 403/)
     await expect(p).rejects.not.toThrow(/re_segredo/)
+  })
+})
+
+describe('criarMailerBrevo', () => {
+  it('posta na API com api-key, remetente verificado, destino e o link', async () => {
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 201 }))
+    await criarMailerBrevo({ apiKey: 'xkeysib-x', from: 'eu@gmail.com' }, fetchFn as never).enviarRedefinicaoSenha('ana@x.com', 'https://app/r?token=abc')
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.brevo.com/v3/smtp/email')
+    expect((init.headers as Record<string, string>)['api-key']).toBe('xkeysib-x')
+    const corpo = JSON.parse(init.body as string)
+    expect(corpo).toMatchObject({ sender: { name: 'WCOEN', email: 'eu@gmail.com' }, to: [{ email: 'ana@x.com' }] })
+    expect(corpo.htmlContent).toContain('https://app/r?token=abc')
+    expect(corpo.textContent).toContain('https://app/r?token=abc')
+  })
+
+  it('falha com o status quando a API recusa (sem vazar a chave)', async () => {
+    const fetchFn = vi.fn(async () => new Response('sender not valid', { status: 400 }))
+    const p = criarMailerBrevo({ apiKey: 'xkeysib-segredo', from: 'x' }, fetchFn as never).enviarRedefinicaoSenha('a@b.com', 'l')
+    await expect(p).rejects.toThrow(/Brevo 400/)
+    await expect(p).rejects.not.toThrow(/xkeysib-segredo/)
   })
 })

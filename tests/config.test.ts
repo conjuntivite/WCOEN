@@ -99,3 +99,17 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, WA_VERSION: 'v2.3000.1' })).toThrow(/WA_VERSION/)
   })
 })
+
+describe('loadConfig: Brevo', () => {
+  it('é opcional: sem BREVO_API_KEY fica desligado', () => {
+    expect(loadConfig(base).brevo).toBeUndefined()
+  })
+
+  it('lê chave e remetente', () => {
+    expect(loadConfig({ ...base, BREVO_API_KEY: 'xkeysib-x', BREVO_FROM: 'eu@gmail.com' }).brevo).toEqual({ apiKey: 'xkeysib-x', from: 'eu@gmail.com' })
+  })
+
+  it('exige BREVO_FROM junto com a chave (o Brevo só envia de remetente verificado)', () => {
+    expect(() => loadConfig({ ...base, BREVO_API_KEY: 'xkeysib-x' })).toThrow(/BREVO_FROM/)
+  })
+})
