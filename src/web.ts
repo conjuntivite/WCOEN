@@ -325,7 +325,7 @@ export function criarWeb(op: OpcoesWeb): Server {
     if (caminho === '/contas-correntes/editar') {
       const saldo = parseSaldo(f.get('saldo') ?? '')
       if (saldo === null) return ir(res, '/contas-correntes?erro=saldo_invalido')
-      const r = await contasCorrentes.editar(conta.id, f.get('id') ?? '', { nome: f.get('nome') ?? '', saldoInicial: saldo })
+      const r = await contasCorrentes.editar(conta.id, f.get('id') ?? '', { nome: f.get('nome') ?? '', saldo })
       return ir(res, r === 'ok' ? '/contas-correntes?ok=salva' : `/contas-correntes?erro=${r}`)
     }
     if (caminho === '/contas-correntes/favoritar') {

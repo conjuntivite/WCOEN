@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import type { ContaCorrente, ContaCorrenteComSaldo, ContasDoCliente } from './types'
+import type { AjusteSaldo, ContaCorrente, ContaCorrenteComSaldo, ContasDoCliente } from './types'
 
 export type ErroContaCorrente = 'apelido_invalido' | 'apelido_em_uso' | 'nome_invalido'
 
@@ -9,6 +9,14 @@ const MAX_NOME = 40
 type Row = { id: string; apelido: string; nome: string; saldo_inicial: string; favorita: boolean; ativa: boolean; movimento?: string }
 const paraConta = (r: Row): ContaCorrente => ({ id: r.id, apelido: r.apelido, nome: r.nome, saldoInicial: Number(r.saldo_inicial), favorita: r.favorita, ativa: r.ativa })
 const comSaldo = (r: Row): ContaCorrenteComSaldo => ({ ...paraConta(r), saldo: Number(r.saldo_inicial) + Number(r.movimento ?? 0) })
+// soma dos lançamentos não desfeitos de `c` (alias da conta corrente) via `l` (LEFT JOIN em lancamentos); listar e editar usam a mesma
+const MOVIMENTO = `COALESCE(SUM(CASE
+                WHEN l.tipo = 'receita' THEN l.valor
+                WHEN l.tipo = 'despesa' THEN -l.valor
+                WHEN l.conta_destino_id = c.id THEN l.valor
+                ELSE -l.valor
+              END), 0)::bigint`
+const JOIN_MOVIMENTO = 'LEFT JOIN lancamentos l ON (l.conta_corrente_id = c.id OR l.conta_destino_id = c.id) AND l.desfeito_em IS NULL'
 const nomeLimpo = (nome: string) => nome.trim()
 const nomeOk = (nome: string) => nome.length >= 1 && nome.length <= MAX_NOME
 
@@ -36,6 +44,15 @@ export async function criarContasCorrentes(pool: Pool) {
     UPDATE lancamentos l SET conta_corrente_id = c.id
     FROM contas_correntes c
     WHERE l.conta_corrente_id IS NULL AND c.conta_id = l.conta_id AND c.favorita;
+    CREATE TABLE IF NOT EXISTS ajustes_saldo (
+      id BIGSERIAL PRIMARY KEY,
+      conta_id TEXT NOT NULL,
+      conta_corrente_id TEXT NOT NULL,
+      em TIMESTAMPTZ NOT NULL DEFAULT now(),
+      saldo_antes BIGINT NOT NULL,
+      saldo_depois BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ajustes_saldo_conta ON ajustes_saldo (conta_id, conta_corrente_id, em DESC);
   `)
 
   // idempotente e seguro contra corrida: o índice único (conta_id, apelido) descarta a segunda inserção
@@ -54,14 +71,9 @@ export async function criarContasCorrentes(pool: Pool) {
     await garantirPadrao(contaId)
     const r = await pool.query<Row>(
       `SELECT c.id, c.apelido, c.nome, c.saldo_inicial, c.favorita, c.ativa,
-              COALESCE(SUM(CASE
-                WHEN l.tipo = 'receita' THEN l.valor
-                WHEN l.tipo = 'despesa' THEN -l.valor
-                WHEN l.conta_destino_id = c.id THEN l.valor
-                ELSE -l.valor
-              END), 0)::bigint AS movimento
+              ${MOVIMENTO} AS movimento
        FROM contas_correntes c
-       LEFT JOIN lancamentos l ON (l.conta_corrente_id = c.id OR l.conta_destino_id = c.id) AND l.desfeito_em IS NULL
+       ${JOIN_MOVIMENTO}
        WHERE c.conta_id = $1
        GROUP BY c.id
        ORDER BY c.favorita DESC, c.ativa DESC, c.criada_em ASC, c.apelido ASC`,
@@ -129,11 +141,50 @@ export async function criarContasCorrentes(pool: Pool) {
       }
     },
 
-    async editar(contaId: string, id: string, { nome, saldoInicial }: { nome: string; saldoInicial: number }): Promise<'ok' | 'nome_invalido' | 'nao_encontrada'> {
+    // `saldo` = saldo atual desejado: grava saldo_inicial = saldo − movimento e, se o saldo mudou, registra o ajuste.
+    // shortcut: um lançamento gravado entre a leitura do movimento e o UPDATE desloca o saldo final; aceitável para um ajuste manual.
+    async editar(contaId: string, id: string, { nome, saldo }: { nome: string; saldo: number }): Promise<'ok' | 'nome_invalido' | 'nao_encontrada'> {
       const n = nomeLimpo(nome)
       if (!nomeOk(n)) return 'nome_invalido'
-      const r = await pool.query('UPDATE contas_correntes SET nome = $3, saldo_inicial = $4 WHERE id = $1 AND conta_id = $2', [id, contaId, n, saldoInicial])
-      return r.rowCount ? 'ok' : 'nao_encontrada'
+      const c = await pool.connect()
+      try {
+        await c.query('BEGIN')
+        const alvo = await c.query('SELECT 1 FROM contas_correntes WHERE id = $1 AND conta_id = $2 FOR UPDATE', [id, contaId])
+        if (!alvo.rowCount) {
+          await c.query('ROLLBACK')
+          return 'nao_encontrada'
+        }
+        const atual = await c.query<{ saldo_inicial: string; movimento: string }>(
+          `SELECT c.saldo_inicial, ${MOVIMENTO} AS movimento FROM contas_correntes c ${JOIN_MOVIMENTO} WHERE c.id = $1 GROUP BY c.id`,
+          [id],
+        )
+        const movimento = Number(atual.rows[0].movimento)
+        const antes = Number(atual.rows[0].saldo_inicial) + movimento
+        await c.query('UPDATE contas_correntes SET nome = $2, saldo_inicial = $3 WHERE id = $1', [id, n, saldo - movimento])
+        if (saldo !== antes) {
+          await c.query('INSERT INTO ajustes_saldo (conta_id, conta_corrente_id, saldo_antes, saldo_depois) VALUES ($1, $2, $3, $4)', [contaId, id, antes, saldo])
+        }
+        await c.query('COMMIT')
+        return 'ok'
+      } catch (err) {
+        await c.query('ROLLBACK').catch(() => {})
+        throw err
+      } finally {
+        c.release()
+      }
+    },
+
+    // os 10 últimos ajustes de cada conta corrente do cliente, mais recente primeiro
+    async ajustes(contaId: string): Promise<AjusteSaldo[]> {
+      const r = await pool.query<{ conta_corrente_id: string; em: Date; saldo_antes: string; saldo_depois: string }>(
+        `SELECT conta_corrente_id, em, saldo_antes, saldo_depois FROM (
+           SELECT *, ROW_NUMBER() OVER (PARTITION BY conta_corrente_id ORDER BY em DESC, id DESC) AS n
+           FROM ajustes_saldo WHERE conta_id = $1
+         ) a WHERE n <= 10
+         ORDER BY em DESC, id DESC`,
+        [contaId],
+      )
+      return r.rows.map((x) => ({ contaCorrenteId: x.conta_corrente_id, em: x.em, antes: Number(x.saldo_antes), depois: Number(x.saldo_depois) }))
     },
 
     // troca a favorita numa transação; o lock por cliente serializa favoritar simultâneos (o índice parcial único não deixa duas ao mesmo tempo)
