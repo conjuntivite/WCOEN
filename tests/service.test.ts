@@ -935,3 +935,39 @@ describe('Service: nome de quem lançou', () => {
     expect(itens.map((l) => [l.tipo, l.remetenteNome])).toEqual([['despesa', 'Ana'], ['transferencia', 'Ana']])
   })
 })
+
+describe('Service: /quem', () => {
+  const comPessoas = async () => {
+    const repo = new MemoryRepo()
+    const s = comDuasContas(repo)
+    await s.handle({ ...msg('/d mercado 10', '2026-09-14T12:00:00Z'), remetente: 'a@lid', remetenteNome: 'Ana' })
+    await s.handle({ ...msg('/d luz 30 @nubank', '2026-09-15T11:00:00Z'), remetente: 'b@lid', remetenteNome: 'João' })
+    await s.handle({ ...msg('/r venda 5', '2026-08-20T12:00:00Z'), remetente: 'a@lid' }) // mês anterior
+    return s
+  }
+
+  it('sem período: mês atual, uma pessoa por bloco', async () => {
+    const t = (await (await comPessoas()).handle(msg('/quem')))?.texto
+    expect(t).toBe('👥 *QUEM LANÇOU*\n_Setembro/2026_\n\n──────────────\n\n👤 *João*\n🔴 Despesas: *R$ 30,00*\n🟢 Receitas: *R$ 0,00*\n\n👤 *Ana*\n🔴 Despesas: *R$ 10,00*\n🟢 Receitas: *R$ 0,00*')
+  })
+
+  it('hoje usa o dia atual; @conta filtra; anual soma o ano', async () => {
+    const s = await comPessoas()
+    expect((await s.handle(msg('/quem hoje')))?.texto).toBe('👥 *QUEM LANÇOU*\n_15/09/2026_\n\n──────────────\n\n👤 *João*\n🔴 Despesas: *R$ 30,00*\n🟢 Receitas: *R$ 0,00*')
+    expect((await s.handle(msg('/quem @principal')))?.texto).not.toContain('João')
+    expect((await s.handle(msg('/quem anual')))?.texto).toContain('🟢 Receitas: *R$ 5,00*')
+  })
+
+  it('@inexistente responde conta não encontrada, sem "nenhum lançamento foi registrado"', async () => {
+    const t = (await (await comPessoas()).handle(msg('/quem @xyz')))?.texto ?? ''
+    expect(t).toContain('CONTA NÃO ENCONTRADA')
+    expect(t).not.toContain('Nenhum lançamento foi registrado')
+  })
+
+  it('não responde a mensagem recuperada; uso errado dá a dica; está na /ajuda', async () => {
+    const s = await comPessoas()
+    expect(await s.handle(msg('/quem'), { recuperada: true })).toBeNull()
+    expect((await s.handle(msg('/quem ontem')))?.texto).toContain('/quem hoje')
+    expect((await s.handle(msg('/ajuda')))?.texto).toContain('/quem')
+  })
+})

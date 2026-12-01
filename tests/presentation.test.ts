@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BOAS_VINDAS, ERRO_DATA, ERRO_GENERICO, ERRO_SALVAR, auditoria, limpar, lancamentoRegistrado, recuperados, resumoPeriodos } from '../src/presentation'
+import { BOAS_VINDAS, ERRO_DATA, ERRO_GENERICO, ERRO_SALVAR, auditoria, limpar, lancamentoRegistrado, quem, recuperados, resumoPeriodos, rotuloPessoa } from '../src/presentation'
 
 describe('limpar (texto de usuário/IA na saída)', () => {
   it('troca * _ ~ ` por sósias, sem tocar no resto', () => {
@@ -47,5 +47,29 @@ describe('mensagens do gerenciador de sessões', () => {
   it('recuperados: singular e plural', () => {
     expect(recuperados(1)).toBe('📥 *LANÇAMENTOS RECUPERADOS*\n\n_1 lançamento feito enquanto eu estava offline._')
     expect(recuperados(3)).toBe('📥 *LANÇAMENTOS RECUPERADOS*\n\n_3 lançamentos feitos enquanto eu estava offline._')
+  })
+})
+
+describe('quem lançou', () => {
+  it('rotuloPessoa: nome, telefone ou "Sem nome" com o fim do código', () => {
+    expect(rotuloPessoa('x@lid', 'Ana')).toBe('Ana')
+    expect(rotuloPessoa('5511999@s.whatsapp.net', null)).toBe('+5511999')
+    expect(rotuloPessoa('123456789@lid', null)).toBe('Sem nome (…6789)')
+  })
+
+  it('um bloco por pessoa, com despesas e receitas, nome limpo e mês por extenso', () => {
+    const t = quem('09/2026', [
+      { remetente: 'a@lid', nome: 'A*na', receitas: 0, despesas: 123000 },
+      { remetente: '5511@s.whatsapp.net', nome: null, receitas: 300000, despesas: 54000 },
+    ])
+    expect(t).toBe(
+      '👥 *QUEM LANÇOU*\n_Setembro/2026_\n\n──────────────\n\n' +
+        '👤 *A∗na*\n🔴 Despesas: *R$ 1.230,00*\n🟢 Receitas: *R$ 0,00*\n\n' +
+        '👤 *+5511*\n🔴 Despesas: *R$ 540,00*\n🟢 Receitas: *R$ 3.000,00*',
+    )
+  })
+
+  it('com filtro de conta e sem lançamentos', () => {
+    expect(quem('2026', [], 'Nubank')).toBe('👥 *QUEM LANÇOU*\n_2026 · Nubank_\n\n──────────────\n\n_Nenhum lançamento no período._')
   })
 })

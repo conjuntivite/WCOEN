@@ -37,7 +37,7 @@ export class Service {
     if (this.tratadas.has(msg.msgId)) return null
     const cmd = parse(msg.texto)
     if (!cmd) return null
-    if (opcoes.recuperada && (cmd.tipo === 'balancete' || cmd.tipo === 'auditoria' || cmd.tipo === 'extrato' || cmd.tipo === 'uso' || cmd.tipo === 'ajuda' || cmd.tipo === 'contas')) return null
+    if (opcoes.recuperada && (cmd.tipo === 'balancete' || cmd.tipo === 'auditoria' || cmd.tipo === 'quem' || cmd.tipo === 'extrato' || cmd.tipo === 'uso' || cmd.tipo === 'ajuda' || cmd.tipo === 'contas')) return null
     try {
       const r = await this.executar(cmd, msg)
       // lançamento recusado (conta inexistente, data inválida) não marca o id: o /ok repetido na mesma prévia tenta de novo.
@@ -120,6 +120,8 @@ export class Service {
         return { texto: await this.balancete(cmd.relatorio, cmd.contaCorrente), lancou: false }
       case 'auditoria':
         return { texto: await this.auditoria(cmd.relatorio), lancou: false }
+      case 'quem':
+        return { texto: await this.quem(cmd.relatorio, cmd.contaCorrente), lancou: false }
       case 'extrato':
         return { texto: await this.extratoPagina(cmd.pagina, cmd.contaCorrente), lancou: false }
     }
@@ -188,6 +190,14 @@ export class Service {
       blocos.push({ rotulo, receitas: soma(b.receitas), despesas: soma(b.despesas) })
     }
     return ui.resumoPeriodos(rel, blocos, f.nome, (await this.saldoDoEscopo(f))?.atual)
+  }
+
+  private async quem(rel: 'hoje' | Relatorio, apelido?: string): Promise<string> {
+    const f = await this.filtro(apelido)
+    if ('erro' in f) return f.erro
+    const agora = this.agora()
+    const { titulo, atual } = rel === 'hoje' ? { titulo: ui.dataCompleta(agora), atual: intervaloDoDia(agora) } : this.periodos(rel)
+    return ui.quem(titulo, await this.repo.porPessoa(atual, f.id), f.nome)
   }
 
   private async balanceteDoDia(agora: Date, f: { id?: string; nome?: string }): Promise<string> {
