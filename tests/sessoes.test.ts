@@ -160,6 +160,52 @@ describe('conexão e estados', () => {
     expect(m.socks).toHaveLength(2)
   })
 
+  it('falha passageira ao reabrir depois de uma queda (banco caiu) tenta de novo sozinha, com backoff', async () => {
+    // 16/12: o Supabase abortou a leitura na reconexão e a conta ficou muda até alguém reconectar à mão
+    vi.useFakeTimers()
+    let falhas = 0
+    const m = montar({
+      criarAuth: async () => {
+        if (falhas > 0) {
+          falhas--
+          throw new Error('read ECONNABORTED')
+        }
+        return { state: {} as never, saveCreds: async () => {} }
+      },
+    })
+    await abrir(m)
+    falhas = 2
+    m.socks[0].emitir('connection.update', { connection: 'close', lastDisconnect: fecha(500) })
+    await vi.advanceTimersByTimeAsync(1000) // 1ª reabertura: falha
+    expect(m.sessoes.visao('a').estado).toBe('conectando')
+    await vi.advanceTimersByTimeAsync(2000) // 2ª: falha
+    expect(m.socks).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(4000) // 3ª: abre
+    expect(m.socks).toHaveLength(2)
+    m.socks[1].emitir('connection.update', { connection: 'open' })
+    expect(m.sessoes.visao('a').estado).toBe('conectado')
+  })
+
+  it('desconectar durante a espera para tentar de novo cancela a nova tentativa', async () => {
+    vi.useFakeTimers()
+    let falhar = false
+    const m = montar({
+      criarAuth: async () => {
+        if (falhar) throw new Error('read ECONNABORTED')
+        return { state: {} as never, saveCreds: async () => {} }
+      },
+    })
+    await abrir(m)
+    falhar = true
+    m.socks[0].emitir('connection.update', { connection: 'close', lastDisconnect: fecha(500) })
+    await vi.advanceTimersByTimeAsync(1000)
+    falhar = false
+    await m.sessoes.desconectar('a')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(m.socks).toHaveLength(1)
+    expect(m.sessoes.visao('a').estado).toBe('desconectado')
+  })
+
   it('MAX_SESSOES: a excedente fica desconectada com aviso "servidor_lotado"', async () => {
     const m = montar({ maxSessoes: 1 })
     await m.sessoes.iniciar('a')
