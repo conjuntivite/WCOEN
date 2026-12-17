@@ -39,7 +39,6 @@ export async function criarAuthState(pool: Pool, contaId: string, chave: Buffer)
       'INSERT INTO wa_auth (conta_id, chave, valor) VALUES ($1,$2,$3) ON CONFLICT (conta_id, chave) DO UPDATE SET valor = EXCLUDED.valor',
       [contaId, k, cifrar(JSON.stringify(v, BufferJSON.replacer), chave)],
     )
-  const remover = (k: string) => pool.query('DELETE FROM wa_auth WHERE conta_id = $1 AND chave = $2', [contaId, k])
   const ler = async (k: string) => {
     const r = await pool.query<{ valor: string }>('SELECT valor FROM wa_auth WHERE conta_id = $1 AND chave = $2', [contaId, k])
     if (!r.rows[0]) return null
@@ -66,12 +65,25 @@ export async function criarAuthState(pool: Pool, contaId: string, chave: Buffer)
         )
         return data
       },
+      // o lote inteiro em até 2 consultas: uma por chave (812 pre-keys) estourava o pool e o upload de pre-keys falhava
       set: async (data) => {
-        const tarefas: Promise<unknown>[] = []
+        const chaves: string[] = []
+        const valores: string[] = []
+        const removidas: string[] = []
         for (const [categoria, itens] of Object.entries(data as Record<string, Record<string, unknown>>)) {
-          for (const [id, v] of Object.entries(itens)) tarefas.push(v ? gravar(`${categoria}-${id}`, v) : remover(`${categoria}-${id}`))
+          for (const [id, v] of Object.entries(itens)) {
+            if (v) {
+              chaves.push(`${categoria}-${id}`)
+              valores.push(cifrar(JSON.stringify(v, BufferJSON.replacer), chave))
+            } else removidas.push(`${categoria}-${id}`)
+          }
         }
-        await Promise.all(tarefas)
+        if (chaves.length)
+          await pool.query(
+            'INSERT INTO wa_auth (conta_id, chave, valor) SELECT $1, k, v FROM unnest($2::text[], $3::text[]) AS t(k, v) ON CONFLICT (conta_id, chave) DO UPDATE SET valor = EXCLUDED.valor',
+            [contaId, chaves, valores],
+          )
+        if (removidas.length) await pool.query('DELETE FROM wa_auth WHERE conta_id = $1 AND chave = ANY($2::text[])', [contaId, removidas])
       },
     },
   }
