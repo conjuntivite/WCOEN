@@ -153,8 +153,21 @@ export function criarSessoes(deps: DepsSessoes) {
     } catch (err) {
       log(s, 'abrir', err)
       s.sock = undefined
-      mudar(s, { estado: 'desconectado', qr: undefined, codigo: undefined, aviso: 'erro' })
+      if (obsoleta()) return
+      // CHAVE_CRIPTO errada nunca vai abrir: para à vista; o resto (banco ou rede caindo) tenta de novo sozinho
+      if (err instanceof Error && err.message.startsWith('CHAVE_CRIPTO')) {
+        mudar(s, { estado: 'desconectado', qr: undefined, codigo: undefined, aviso: 'erro' })
+        return
+      }
+      reagendar(s)
     }
+  }
+
+  function reagendar(s: Sessao) {
+    mudar(s, { estado: 'conectando', qr: undefined })
+    s.timerReconexao = setTimeout(() => {
+      if (!s.encerrada) void abrir(s)
+    }, atrasoReconexao(s.tentativa++))
   }
 
   function aoAtualizar(s: Sessao, sock: SocketMin, u: { connection?: string; lastDisconnect?: { error?: unknown }; qr?: string }) {
@@ -203,10 +216,7 @@ export function criarSessoes(deps: DepsSessoes) {
       mudar(s, { estado: 'desconectado', qr: undefined, codigo: undefined, aviso: 'qr_expirado' })
       return
     }
-    mudar(s, { estado: 'conectando', qr: undefined })
-    s.timerReconexao = setTimeout(() => {
-      if (!s.encerrada) void abrir(s)
-    }, atrasoReconexao(s.tentativa++))
+    reagendar(s)
   }
 
   function expirarQr(s: Sessao) {
