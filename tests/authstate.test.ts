@@ -66,6 +66,27 @@ describe('criarAuthState', () => {
     expect(depois['1']).toBeNull()
   })
 
+  it('grava o lote de pre-keys do Baileys (812) em poucas consultas, não uma por chave', async () => {
+    // uma consulta por chave estourava o pool (10 conexões, 10 s de espera) e o upload de pre-keys nunca terminava
+    const a = await criarAuthState(pool, 'c1', chave)
+    await a.state.keys.set({ 'pre-key': { '1': { public: Buffer.from([1]), private: Buffer.from([2]) } } })
+    const lote: Record<string, { public: Buffer; private: Buffer } | null> = { '1': null } // mistura remoção e gravação
+    for (let i = 2; i <= 813; i++) lote[String(i)] = { public: Buffer.from([i % 256]), private: Buffer.from([7]) }
+    const query = pool.query.bind(pool)
+    let consultas = 0
+    pool.query = ((...args: Parameters<typeof query>) => (consultas++, query(...args))) as typeof pool.query
+    try {
+      await a.state.keys.set({ 'pre-key': lote })
+    } finally {
+      pool.query = query
+    }
+    expect(consultas).toBeLessThanOrEqual(2)
+    const lidas = await a.state.keys.get('pre-key', ['1', '2', '813'])
+    expect(lidas['1']).toBeNull()
+    expect(lidas['2']).toEqual({ public: Buffer.from([2]), private: Buffer.from([7]) })
+    expect(lidas['813']).toEqual({ public: Buffer.from([813 % 256]), private: Buffer.from([7]) })
+  })
+
   it('o valor bruto gravado no Postgres não contém credencial em claro', async () => {
     const a = await criarAuthState(pool, 'c1', chave)
     await a.saveCreds()
