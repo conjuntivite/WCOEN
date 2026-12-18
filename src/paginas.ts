@@ -246,7 +246,7 @@ const marca = (href = '/', grande = false) =>
   `<a class="marca${grande ? ' grande' : ''}" href="${href}" aria-label="WCOEN, início"><img class="logo logo-claro" src="/ds/wcoen-lockup-light.svg" alt=""><img class="logo logo-escuro" src="/ds/wcoen-lockup-dark.svg" alt=""><img class="logo-icone" src="/ds/wcoen-icon-light.svg" alt=""></a>`
 
 const layout = (titulo: string, corpo: string, script = '') =>
-  `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" href="/ds/wcoen-icon-dark.svg" media="(prefers-color-scheme:dark)"><link rel="icon" type="image/svg+xml" href="/ds/wcoen-icon-light.svg" media="(prefers-color-scheme:light)"><title>${esc(titulo)} · WCOEN</title><style>${ESTILO}</style><script src="/app.js"></script></head><body><a class="pular" href="#conteudo">Pular para o conteúdo</a>${corpo}${script}</body></html>`
+  `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" href="/ds/wcoen-icon-light.svg"><title>${esc(titulo)} · WCOEN</title><style>${ESTILO}</style><script src="/app.js"></script></head><body><a class="pular" href="#conteudo">Pular para o conteúdo</a>${corpo}${script}</body></html>`
 
 const topo = (titulo: string, sub = '') => `<header class="topo-tela"><h1>${esc(titulo)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}</header>`
 
